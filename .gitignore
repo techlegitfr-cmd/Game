@@ -1,4 +1,7 @@
 node_modules/
 dist/
+build/
 android/
 /3d-game-kit/
+**/.godot/
+native/build/

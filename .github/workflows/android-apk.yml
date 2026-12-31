@@ -17,60 +17,76 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
+      - name: Check for Godot project
+        run: |
+          if [ ! -f native/project.godot ]; then
+            echo "::error::native/project.godot is missing; cannot export a Godot APK."
+            exit 1
+          fi
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 cmdline-tools;latest cmake;3.10.2.4988404 ndk;28.1.13356709
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build web app
-        run: npm run build
-
-      - name: Generate Android project
-        run: npx cap add android
-
-      - name: Sync web app to Android
-        run: npx cap sync android
-
-      - name: Set Android game orientation
+      - name: Install Godot 4.5.1 and export templates
+        shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          set -euo pipefail
+          godot_dir="$GITHUB_WORKSPACE/.godot-ci"
+          templates_dir="$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          mkdir -p "$godot_dir" "$templates_dir"
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest.read_text()
-          activity_name = 'android:name=".MainActivity"'
-          if text.count(activity_name) != 1:
-              raise SystemExit("Could not uniquely identify the Capacitor MainActivity")
-          text = text.replace(
-              activity_name,
-              activity_name + '\n            android:screenOrientation="landscape"',
-              1,
-          )
-          manifest.write_text(text)
-          PY
+          curl --fail --location --retry 3 \
+            https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip \
+            --output "$godot_dir/godot.zip"
+          unzip -q -o "$godot_dir/godot.zip" -d "$godot_dir"
+          chmod +x "$godot_dir/Godot_v4.5.1-stable_linux.x86_64"
+          ln -sf "$godot_dir/Godot_v4.5.1-stable_linux.x86_64" "$godot_dir/godot"
+          echo "$godot_dir" >> "$GITHUB_PATH"
 
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug
+          curl --fail --location --retry 3 \
+            https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_export_templates.tpz \
+            --output "$godot_dir/export_templates.tpz"
+          mkdir -p "$godot_dir/templates"
+          unzip -q -o "$godot_dir/export_templates.tpz" -d "$godot_dir/templates"
+          find "$godot_dir/templates" -type f -exec cp {} "$templates_dir/" \;
+          test -f "$templates_dir/android_debug.apk"
+
+      - name: Configure Godot Android SDK paths
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Import Godot project
+        run: godot --headless --editor --path native --import
+
+      - name: Smoke-test native game
+        run: godot --headless --path native --script res://tests/smoke_test.gd
+
+      - name: Export Android debug APK
+        run: |
+          mkdir -p build/android
+          godot --headless --path native \
+            --export-debug "Android Debug" \
+            "$GITHUB_WORKSPACE/build/android/hus-hus-hus-debug.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: hus-hus-hus-android-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: hus-hus-hus-android-debug-apk
+          path: build/android/hus-hus-hus-debug.apk
           if-no-files-found: error
