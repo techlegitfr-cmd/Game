@@ -35,6 +35,23 @@ func _run() -> void:
 		push_error("Look sensitivity settings were not applied to the player.")
 		quit(1)
 		return
+	var camera_arm := player.get_node("CameraRig/CameraSpringArm") as SpringArm3D
+	if camera_arm == null or not is_equal_approx(camera_arm.spring_length, 3.8):
+		push_error("Third-person camera spring arm was not configured.")
+		quit(1)
+		return
+	player.call("toggle_camera_mode")
+	if not is_equal_approx(camera_arm.spring_length, 0.08):
+		push_error("First-person camera mode did not shorten the spring arm.")
+		quit(1)
+		return
+	player.call("toggle_camera_mode")
+	var icon_path := str(ProjectSettings.get_setting("application/config/icon", ""))
+	var icon := Image.load_from_file(ProjectSettings.globalize_path(icon_path))
+	if icon == null or icon.get_width() < 256 or icon.get_height() < 256:
+		push_error("The native app icon is missing or invalid.")
+		quit(1)
+		return
 	if bool(game.get("hud_root").visible):
 		push_error("The HUD visibility setting was not applied.")
 		quit(1)

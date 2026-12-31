@@ -211,11 +211,11 @@ func _prepare_avatar_animations(model: Node3D) -> void:
 				)
 			if target != model:
 				continue
+			if animation.track_get_key_count(track_index) == 0:
+				continue
+			var root_position: Vector3 = animation.track_get_key_value(track_index, 0)
 			for key_index in range(animation.track_get_key_count(track_index)):
-				var position: Vector3 = animation.track_get_key_value(track_index, key_index)
-				position.x = 0.0
-				position.z = 0.0
-				animation.track_set_key_value(track_index, key_index, position)
+				animation.track_set_key_value(track_index, key_index, root_position)
 
 
 func _find_animation(wanted: String) -> String:
