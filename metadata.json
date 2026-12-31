@@ -1,0 +1,6 @@
+{
+  "name": "SHIVBRAT Academy Escape",
+  "description": "3D jailbreak stealth meme game where you escape SHIVBRAT Academy while dodging the Coordinator, Principal, and Sports Teacher with procedural meme audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

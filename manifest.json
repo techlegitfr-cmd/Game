@@ -1,0 +1,10 @@
+{
+  "name": "Hus Hus Hus !",
+  "short_name": "Hus Hus Hus",
+  "description": "3D School Parody — Bunk, Explore & 1v1 Teacher Arena Game",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#06080f",
+  "theme_color": "#070b12"
+}
