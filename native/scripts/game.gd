@@ -14,6 +14,7 @@ var hud_stamina_bar: ProgressBar
 var hud_progress_label: Label
 var hud_root: Control
 var touch_hud: Control
+var camera_mode_button: Button
 var settings_menu: CanvasLayer
 var audio_manager: Node
 var interrogation_panel: PanelContainer
@@ -82,6 +83,7 @@ func _ready() -> void:
 	player.connect("heavy_attack_requested", _on_heavy_attack_requested)
 	player.connect("health_changed", _on_player_stats_changed)
 	player.connect("stamina_changed", _on_player_stats_changed)
+	player.connect("camera_mode_changed", _on_camera_mode_changed)
 
 	for teacher_config: Dictionary in map_data.get("teachers", []):
 		var teacher: Node3D = TEACHER_CONTROLLER.new()
@@ -296,7 +298,7 @@ func _build_hud() -> void:
 	touch_hud.custom_minimum_size = Vector2(500, 220)
 	touch_hud.size = touch_hud.custom_minimum_size
 	root.add_child(touch_hud)
-	_add_action_button(touch_hud, "LOOK", 0.84, 0.18, func() -> void: player.call("toggle_camera_mode"))
+	camera_mode_button = _add_action_button(touch_hud, "3RD", 0.84, 0.18, func() -> void: player.call("toggle_camera_mode"))
 	_add_action_button(touch_hud, "RUN", 0.84, 0.69, func() -> void: player.call("set_sprinting", true), func() -> void: player.call("set_sprinting", false))
 	_add_action_button(touch_hud, "CROUCH", 0.68, 0.69, func() -> void: player.call("set_crouching", true), func() -> void: player.call("set_crouching", false))
 	_add_action_button(touch_hud, "USE", 0.68, 0.18, func() -> void: player.emit_signal("interact_requested"))
@@ -306,6 +308,11 @@ func _build_hud() -> void:
 	_add_action_button(touch_hud, "BLOCK", 0.36, 0.69, func() -> void: player.call("set_blocking", true), func() -> void: player.call("set_blocking", false))
 	_add_action_button(touch_hud, "MENU", 0.84, -0.31, _open_pause_menu)
 	fight_menu_button = _add_action_button(touch_hud, "FIGHT", 0.68, -0.31, _open_fight_menu)
+
+
+func _on_camera_mode_changed(mode: String) -> void:
+	if is_instance_valid(camera_mode_button):
+		camera_mode_button.text = mode
 
 
 func _add_stat_bar(parent: Control, short_label: String, color: Color) -> ProgressBar:

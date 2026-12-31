@@ -4,7 +4,7 @@ Hus Hus Hus is being ported to a native Godot 4.5.1 Android game. The APK is exp
 
 The native build preserves the school map and layout, and uses fitted 3D characters with imported animations from the 3D Game Kit assets. Textured school materials, campus lighting, a native main menu, synthesized sound effects, optional campus music, and configurable HUD/touch controls are included. Gameplay features include exploration, teacher patrol/chase, seats, lockers, doors, pickups, teacher interrogation with a three-strike limit, and a selectable three-opponent fight mode with health, stamina, blocking, dodging, and heavy attacks. Original voice lines and save persistence are not yet included.
 
-On desktop, use **WASD** to move, **Shift** to sprint, **Ctrl** to crouch, right-click and move the mouse to look, **V** to switch cameras, **E** to interact, and **F** to attack. On Android, drag the left half to move and the right half to look; use the on-screen buttons for actions.
+On desktop, use **WASD** to move, **Shift** to sprint, **Ctrl** to crouch, right-click and move the mouse to look, **V** to cycle third-person/free-look/first-person views, **E** to interact, and **F** to attack. In free-look, the camera orbits without changing the player's heading. On Android, drag the left half to move and the right half to look; use the on-screen view button to cycle camera modes and the other buttons for actions.
 
 Use the in-game **Settings** menu to adjust look sensitivity, HUD visibility/scale/position, and touch controls. Settings are stored locally on the device.
 

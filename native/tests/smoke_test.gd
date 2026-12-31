@@ -40,12 +40,39 @@ func _run() -> void:
 		push_error("Third-person camera spring arm was not configured.")
 		quit(1)
 		return
+	var camera_rig: Node3D = player.get_node("CameraRig")
+	var camera_button := game.get("camera_mode_button") as Button
+	var player_yaw: float = player.rotation.y
 	player.call("toggle_camera_mode")
-	if not is_equal_approx(camera_arm.spring_length, 0.08):
-		push_error("First-person camera mode did not shorten the spring arm.")
+	if str(player.call("get_camera_mode_name")) != "FREE" or camera_button.text != "FREE":
+		push_error("Camera mode did not switch to free view.")
+		quit(1)
+		return
+	player.call("apply_look_delta", Vector2(50.0, 0.0))
+	if not is_equal_approx(player.rotation.y, player_yaw) or is_zero_approx(camera_rig.rotation.y):
+		push_error("Free camera look changed player heading instead of orbiting.")
 		quit(1)
 		return
 	player.call("toggle_camera_mode")
+	if (
+		str(player.call("get_camera_mode_name")) != "FPP"
+		or camera_button.text != "FPP"
+		or not is_equal_approx(camera_arm.spring_length, 0.08)
+		or bool(player.get("_avatar").visible)
+	):
+		push_error("First-person camera mode did not hide the avatar and move into the correct view.")
+		quit(1)
+		return
+	player.call("toggle_camera_mode")
+	if (
+		str(player.call("get_camera_mode_name")) != "3RD"
+		or camera_button.text != "3RD"
+		or not is_equal_approx(camera_arm.spring_length, 3.8)
+		or not bool(player.get("_avatar").visible)
+	):
+		push_error("Camera mode did not return to third person.")
+		quit(1)
+		return
 	var icon_path := str(ProjectSettings.get_setting("application/config/icon", ""))
 	var icon := Image.load_from_file(ProjectSettings.globalize_path(icon_path))
 	if icon == null or icon.get_width() < 256 or icon.get_height() < 256:
@@ -68,8 +95,38 @@ func _run() -> void:
 		return
 	var world_floor := game.get_node("WorldFloor/Visual") as MeshInstance3D
 	var floor_material := world_floor.material_override as StandardMaterial3D
-	if floor_material == null or floor_material.albedo_texture == null:
-		push_error("The native school ground did not load its surface texture.")
+	if (
+		floor_material == null
+		or floor_material.albedo_texture == null
+		or not floor_material.albedo_color.is_equal_approx(Color("#668653"))
+	):
+		push_error("The native school ground lost its original color or surface texture.")
+		quit(1)
+		return
+	var solid_wall: Dictionary
+	for wall: Dictionary in game.get("map_data").get("walls", []):
+		if str(wall.get("kind", "")) == "solid":
+			solid_wall = wall
+			break
+	var wall_node := game.get_node(str(solid_wall.get("id", "")))
+	var wall_mesh := wall_node.get_node("Visual") as MeshInstance3D
+	var wall_material := wall_mesh.material_override as StandardMaterial3D
+	if (
+		wall_material == null
+		or wall_material.albedo_texture == null
+		or not wall_material.albedo_color.is_equal_approx(Color("#d9c9a5"))
+	):
+		push_error("The school building material did not retain its original palette and texture.")
+		quit(1)
+		return
+	var environments := game.find_children("*", "WorldEnvironment", true, false)
+	if environments.is_empty():
+		push_error("The original campus environment is missing.")
+		quit(1)
+		return
+	var environment := (environments[0] as WorldEnvironment).environment
+	if environment.background_mode != Environment.BG_COLOR or environment.background_color != Color("#8fb7d8"):
+		push_error("The original campus sky color or lighting setup was not preserved.")
 		quit(1)
 		return
 
@@ -125,9 +182,15 @@ func _run() -> void:
 
 	var seat: Node3D = get_nodes_in_group("native_seat")[0]
 	var classmate: Node3D = get_nodes_in_group("native_student")[0]
-	var classmate_fit := _fitted_avatar_metrics(classmate.get_node("CharacterModel"))
-	if absf(classmate_fit.x - 1.65) > 0.05 or absf(classmate_fit.y) > 0.03:
-		push_error("Classmate avatar did not fit the expected height and floor alignment: %s" % classmate_fit)
+	var classmate_animation_players := classmate.find_children("*", "AnimationPlayer", true, false)
+	var classmate_is_sitting := false
+	for classmate_animation in classmate_animation_players:
+		var animation_player := classmate_animation as AnimationPlayer
+		if animation_player.is_playing() and str(animation_player.current_animation).to_lower().contains("sit"):
+			classmate_is_sitting = true
+			break
+	if classmate_animation_players.is_empty() or not classmate_is_sitting:
+		push_error("Classmate sitting animations were not playing.")
 		quit(1)
 		return
 	player.call("sit_at", seat.global_position, 0.0)

@@ -4,50 +4,33 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 	if parent == null or data.is_empty():
 		return
 
-	var grass_material := _make_material(Color("#d9e3c8"), "grass.svg", 0.34)
-	var paving_material := _make_material(Color("#f0ece0"), "paving.svg", 0.72)
-	var plaster_material := _make_material(Color("#f3e5c9"), "plaster.svg", 0.55)
-	var wood_material := _make_material(Color("#e8c99e"), "wood.svg", 0.6)
-	var glass_material := _make_material(Color("#b8d5d8"), "glass.svg", 0.5, 0.2, 0.12)
-	glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_material.albedo_color.a = 0.58
+	var grass_material := _make_material(Color("#668653"), "grass.svg", 0.34)
+	var paving_material := _make_material(Color("#c8c4ad"), "paving.svg", 0.72)
+	var plaster_material := _make_material(Color("#d9c9a5"), "plaster.svg", 0.55)
+	var wood_material := _make_material(Color("#b78a55"), "wood.svg", 0.6)
 	var materials := {
 		"grass": grass_material,
 		"campus": paving_material,
-		"school": _make_material(Color("#d3d0c4"), "paving.svg", 0.48),
+		"school": _make_material(Color("#b9b3a3"), "paving.svg", 0.48),
 		"wall": plaster_material,
-		"fence": _make_material(Color("#a6b2ad"), "metal.svg", 0.5, 0.68, 0.18),
+		"fence": _make_material(Color("#8b9690"), "metal.svg", 0.5),
 		"desk": wood_material,
-		"glass": glass_material,
-		"pillar": _make_material(Color("#f0dfbd"), "plaster.svg", 0.5),
-		"wood": _make_material(Color("#bd895e"), "wood.svg", 0.52),
-		"gate": _make_material(Color("#a9b99b"), "metal.svg", 0.5, 0.72, 0.08),
-		"locker": _make_material(Color("#a8c1c8"), "metal.svg", 0.8, 0.34, 0.48),
-		"pickup": _make_material(Color("#ffd764"), "pickup.svg", 0.8, 0.3, 0.18),
-		"arena_red": _make_material(Color("#c94b4b"), "metal.svg", 0.5, 0.55, 0.22),
-		"arena_blue": _make_material(Color("#4b79c9"), "metal.svg", 0.5, 0.55, 0.22),
+		"glass": _make_material(Color("#89b6c5"), "glass.svg", 0.5),
+		"pillar": _make_material(Color("#c8b899"), "plaster.svg", 0.5),
+		"wood": _make_material(Color("#865438"), "wood.svg", 0.52),
+		"gate": _make_material(Color("#687b60"), "metal.svg", 0.5),
+		"locker": _make_material(Color("#527b8a"), "metal.svg", 0.8),
+		"pickup": _make_material(Color("#ffd447"), "pickup.svg", 0.8),
+		"arena_red": _make_material(Color("#c94b4b"), "metal.svg", 0.5),
+		"arena_blue": _make_material(Color("#4b79c9"), "metal.svg", 0.5),
 	}
 
 	var environment := Environment.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#477eae")
-	sky_material.sky_horizon_color = Color("#c5d7df")
-	sky_material.ground_bottom_color = Color("#66705f")
-	sky_material.ground_horizon_color = Color("#a8b2a0")
-	var sky := Sky.new()
-	sky.sky_material = sky_material
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_color = Color("#dbe5e8")
-	environment.ambient_light_energy = 0.72
-	environment.ambient_light_sky_contribution = 0.8
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.fog_enabled = true
-	environment.fog_light_color = Color("#c4d6dc")
-	environment.fog_light_energy = 0.8
-	environment.fog_density = 0.006
-	environment.fog_sky_affect = 0.25
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color("#8fb7d8")
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#d8e0e8")
+	environment.ambient_light_energy = 0.8
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	parent.add_child(world_environment)
@@ -55,11 +38,8 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 	var sunlight := DirectionalLight3D.new()
 	sunlight.rotation_degrees = Vector3(-52.0, -34.0, 0.0)
 	sunlight.light_color = Color("#fff2d9")
-	sunlight.light_energy = 1.15
-	sunlight.shadow_enabled = true
-	sunlight.shadow_blur = 1.35
-	sunlight.shadow_bias = 0.045
-	sunlight.shadow_normal_bias = 1.0
+	sunlight.light_energy = 1.35
+	sunlight.shadow_enabled = false
 	parent.add_child(sunlight)
 
 	var half := maxf(float(data.get("worldHalf", 46.0)), 1.0)

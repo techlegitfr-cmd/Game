@@ -5,6 +5,7 @@ signal attack_requested
 signal heavy_attack_requested
 signal health_changed(current: int, maximum: int)
 signal stamina_changed(current: float, maximum: float)
+signal camera_mode_changed(mode: String)
 
 @export var avatar_scene_path := "res://assets/people/arjun.glb"
 @export var walk_speed := 4.0
@@ -15,6 +16,8 @@ signal stamina_changed(current: float, maximum: float)
 @export var look_sensitivity := 0.003
 @export var pitch_limit_degrees := 80.0
 @export var third_person_distance := 3.8
+
+enum CameraMode { THIRD_PERSON, FREE_VIEW, FIRST_PERSON }
 
 var move_axis: Vector2 = Vector2.ZERO
 var is_crouching: bool:
@@ -30,7 +33,7 @@ var stamina := 100.0
 var max_stamina := 100.0
 var _sprinting := false
 var _crouching := false
-var _first_person := false
+var _camera_mode := CameraMode.THIRD_PERSON
 var _hidden := false
 var _blocking := false
 var _dodge_timer := 0.0
@@ -121,7 +124,14 @@ func set_move_axis(axis: Vector2) -> void:
 
 
 func apply_look_delta(delta: Vector2) -> void:
-	rotate_y(-delta.x * look_sensitivity)
+	if _camera_mode == CameraMode.FREE_VIEW:
+		camera_rig.rotation.y = wrapf(
+			camera_rig.rotation.y - delta.x * look_sensitivity,
+			-PI,
+			PI
+		)
+	else:
+		rotate_y(-delta.x * look_sensitivity)
 	var pitch_limit := deg_to_rad(pitch_limit_degrees)
 	_pitch = clampf(_pitch - delta.y * look_sensitivity, -pitch_limit, pitch_limit)
 	camera_rig.rotation.x = _pitch
@@ -140,7 +150,7 @@ func set_crouching(enabled: bool) -> void:
 func set_hidden(enabled: bool) -> void:
 	_hidden = enabled
 	if _avatar != null:
-		_avatar.visible = not _first_person and not _hidden
+		_avatar.visible = _camera_mode != CameraMode.FIRST_PERSON and not _hidden
 
 
 func sit_at(seat_position: Vector3, face_yaw: float) -> void:
@@ -157,8 +167,17 @@ func stand_up() -> void:
 
 
 func toggle_camera_mode() -> void:
-	_first_person = not _first_person
+	_camera_mode = (_camera_mode + 1) % 3
 	_update_camera_mode()
+
+
+func get_camera_mode_name() -> String:
+	match _camera_mode:
+		CameraMode.FREE_VIEW:
+			return "FREE"
+		CameraMode.FIRST_PERSON:
+			return "FPP"
+	return "3RD"
 
 
 func _input(event: InputEvent) -> void:
@@ -333,15 +352,20 @@ func _prepare_avatar_animations(model: Node3D) -> void:
 				continue
 			if animation.track_get_key_count(track_index) == 0:
 				continue
-			var root_position: Vector3 = animation.track_get_key_value(track_index, 0)
 			for key_index in range(animation.track_get_key_count(track_index)):
+				var root_position: Vector3 = animation.track_get_key_value(track_index, key_index)
+				root_position.x = 0.0
+				root_position.z = 0.0
 				animation.track_set_key_value(track_index, key_index, root_position)
 
 
 func _update_camera_mode() -> void:
-	camera_arm.spring_length = 0.08 if _first_person else third_person_distance
+	camera_arm.spring_length = 0.08 if _camera_mode == CameraMode.FIRST_PERSON else third_person_distance
 	if _avatar != null:
-		_avatar.visible = not _first_person and not _hidden
+		_avatar.visible = _camera_mode != CameraMode.FIRST_PERSON and not _hidden
+	if _camera_mode != CameraMode.FREE_VIEW:
+		camera_rig.rotation.y = 0.0
+	camera_mode_changed.emit(get_camera_mode_name())
 
 
 func _update_collider(crouching: bool) -> void:

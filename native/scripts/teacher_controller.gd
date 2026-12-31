@@ -413,8 +413,10 @@ func _prepare_avatar_animations(model: Node3D) -> void:
 				continue
 			if animation.track_get_key_count(track_index) == 0:
 				continue
-			var root_position: Vector3 = animation.track_get_key_value(track_index, 0)
 			for key_index in range(animation.track_get_key_count(track_index)):
+				var root_position: Vector3 = animation.track_get_key_value(track_index, key_index)
+				root_position.x = 0.0
+				root_position.z = 0.0
 				animation.track_set_key_value(track_index, key_index, root_position)
 
 

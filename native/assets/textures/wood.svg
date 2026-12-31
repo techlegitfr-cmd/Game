@@ -1,15 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" fill="#986943"/>
-  <path fill="#a9794e" d="M0 2h256v49H0zm0 104h256v48H0zm0 103h256v45H0z"/>
-  <path fill="#815839" opacity=".78" d="M0 50h256v4H0zm0 101h256v5H0zm0 98h256v4H0z"/>
-  <g fill="none" stroke="#c18c5b" stroke-width="2" opacity=".48">
+  <rect width="256" height="256" fill="#f6ead8"/>
+  <path fill="#fcf3e5" d="M0 2h256v49H0zm0 104h256v48H0zm0 103h256v45H0z"/>
+  <path fill="#ddc7a8" opacity=".32" d="M0 50h256v4H0zm0 101h256v5H0zm0 98h256v4H0z"/>
+  <g fill="none" stroke="#e6d3b8" stroke-width="2" opacity=".46">
     <path d="M-8 15q38-8 77 0t79 0 78 0 38 0M-4 27q34 6 73 0t74 0 79 0 39 0M-8 39q38-7 77 0t79 0 78 0 38 0"/>
     <path d="M-8 67q38-7 77 0t79 0 78 0 38 0M-4 81q34 6 73 0t74 0 79 0 39 0M-8 94q38-7 77 0t79 0 78 0 38 0"/>
     <path d="M-8 167q38-8 77 0t79 0 78 0 38 0M-4 180q34 6 73 0t74 0 79 0 39 0M-8 193q38-7 77 0t79 0 78 0 38 0"/>
     <path d="M-8 220q38-7 77 0t79 0 78 0 38 0M-4 234q34 6 73 0t74 0 79 0 39 0M-8 247q38-7 77 0t79 0 78 0 38 0"/>
-  </g>
-  <g fill="none" stroke="#6e4a32" opacity=".52">
-    <ellipse cx="36" cy="32" rx="12" ry="3"/><ellipse cx="205" cy="78" rx="15" ry="4"/>
-    <ellipse cx="122" cy="128" rx="13" ry="3"/><ellipse cx="47" cy="230" rx="14" ry="4"/>
   </g>
 </svg>
