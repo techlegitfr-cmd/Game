@@ -79,9 +79,23 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/android-debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          preset = Path("native/export_presets.cfg")
+          config = preset.read_text()
+          options = {
+              'keystore/debug=""': f'keystore/debug="{os.environ["RUNNER_TEMP"]}/android-debug.keystore"',
+              'keystore/debug_user=""': 'keystore/debug_user="androiddebugkey"',
+              'keystore/debug_password=""': 'keystore/debug_password="android"',
+          }
+          for empty, configured in options.items():
+              if config.count(empty) != 1:
+                  raise SystemExit(f"Expected exactly one {empty} setting in Android export preset")
+              config = config.replace(empty, configured)
+          preset.write_text(config)
+          PY
 
       - name: Import Godot project
         run: godot --headless --editor --path native --import
