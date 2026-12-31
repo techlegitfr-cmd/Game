@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { KitCharacterAvatar } from './KitCharacterAvatar';
+import type { KitAvatarId, KitAvatarMotion } from './KitCharacterAvatar';
 import { updateHumanoidAnimation } from './animator';
 import { MemeAudioEngine } from './audio';
 import { ClothSim } from './cloth';
@@ -81,6 +83,7 @@ import {
 interface RuntimeTeacher {
   cfg: TeacherConfig;
   rig: TeacherRig;
+  avatar: KitCharacterAvatar | null;
   x: number;
   z: number;
   yaw: number;
@@ -156,6 +159,26 @@ interface SeatedClassmate {
   seatId: string;
   rig: StudentRig;
   phase: number;
+  avatar: KitCharacterAvatar | null;
+}
+
+const STUDENT_AVATARS: Record<CharacterGender, readonly KitAvatarId[]> = {
+  male: ['arjun', 'rohan', 'kabir'],
+  female: ['ananya', 'meera', 'zoya'],
+};
+
+const TEACHER_AVATARS: Record<TeacherRole, KitAvatarId> = {
+  coordinator: 'arjun',
+  principal: 'kabir',
+  sports: 'rohan',
+  maths: 'kabir',
+  hindi: 'meera',
+  canteen: 'arjun',
+  durgesh: 'rohan',
+};
+
+function kitMotionFor(action: AnimAction): KitAvatarMotion | null {
+  return action === 'idle' || action === 'walk' || action === 'run' || action === 'sit' ? action : null;
 }
 
 const STORAGE_BEST_TIME = 'bunkpur_best_time_v1';
@@ -230,6 +253,10 @@ export class BunkpurGameEngine {
   // Entities
   private teachers: RuntimeTeacher[] = [];
   private playerRig!: StudentRig;
+  private playerAvatar: KitCharacterAvatar | null = null;
+  private playerAvatarMotion: KitAvatarMotion | null = 'idle';
+  private avatarRequestId = 0;
+  private avatarLoadWarnings = new Set<KitAvatarId>();
   private seatedClassmates: SeatedClassmate[] = [];
   private pickups: RuntimePickup[] = [];
   private thrownTiffins: ThrownTiffin[] = [];
@@ -280,6 +307,8 @@ export class BunkpurGameEngine {
   private fightArenaGroup: THREE.Group | null = null;
   private fightOpponentId: FightOpponentId = 'sports';
   private fightTeacherRig: TeacherRig | null = null;
+  private fightTeacherAvatar: KitCharacterAvatar | null = null;
+  private fightAvatarRequestId = 0;
   private fightResult: FightHudState['result'] = 'intro';
   private fightBanner: string | null = null;
   private fightIntroTimer = 0;
@@ -581,6 +610,9 @@ export class BunkpurGameEngine {
     // Shadows: Off (Low) | 1024 (Medium) | 2048 (Max)
     const enableShadows = !this.isSoftwareGl && q !== 'low';
     this.renderer.shadowMap.enabled = enableShadows;
+    this.playerAvatar?.setCastShadows(enableShadows);
+    this.fightTeacherAvatar?.setCastShadows(enableShadows);
+    this.teachers.forEach((teacher) => teacher.avatar?.setCastShadows(enableShadows));
     if (this.moonLight) {
       this.moonLight.castShadow = enableShadows;
       const targetSize = q === 'max' ? 2048 : 1024;
@@ -1604,7 +1636,10 @@ export class BunkpurGameEngine {
   }
 
   private buildTeachers(): void {
-    this.teachers.forEach((t) => this.scene.remove(t.rig.root));
+    this.teachers.forEach((t) => {
+      t.avatar?.dispose();
+      this.scene.remove(t.rig.root);
+    });
     this.teachers = [];
 
     TEACHER_CONFIGS.forEach((cfg) => {
@@ -1620,9 +1655,10 @@ export class BunkpurGameEngine {
       rig.root.rotation.y = initYaw;
       this.scene.add(rig.root);
 
-      this.teachers.push({
+      const teacher: RuntimeTeacher = {
         cfg,
         rig,
+        avatar: null,
         x: sx,
         z: sz,
         yaw: initYaw,
@@ -1636,11 +1672,61 @@ export class BunkpurGameEngine {
         stuckTimer: 0,
         lastCheckX: sx,
         lastCheckZ: sz,
-      });
+      };
+      this.teachers.push(teacher);
+      this.loadTeacherAvatar(teacher);
     });
   }
 
+  private loadTeacherAvatar(teacher: RuntimeTeacher): void {
+    const avatarId = TEACHER_AVATARS[teacher.cfg.role];
+    const scale =
+      teacher.cfg.role === 'principal' || teacher.cfg.role === 'coordinator' || teacher.cfg.role === 'durgesh'
+        ? 1.06
+        : teacher.cfg.role === 'hindi'
+          ? 0.98
+          : 1;
+
+    teacher.rig.root.updateMatrixWorld(true);
+    teacher.rig.root.attach(teacher.rig.alertLight);
+
+    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale)
+      .then((avatar) => {
+        if (this.disposed || !this.teachers.includes(teacher)) {
+          avatar.dispose();
+          return;
+        }
+        teacher.avatar = avatar;
+        avatar.setCastShadows(!this.isSoftwareGl && this.quality !== 'low');
+        teacher.rig.root.add(avatar.root);
+        const rightHand = avatar.findBone('Bip01 R Hand');
+        if (rightHand) rightHand.add(teacher.rig.weaponPivot.clone(true));
+        this.setTeacherAvatarMotion(teacher, 'idle');
+      })
+      .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
+  }
+
+  private setTeacherAvatarMotion(
+    teacher: RuntimeTeacher,
+    motion: KitAvatarMotion | null,
+    dt = 0,
+    timeScale = 1,
+  ): void {
+    const useKitAvatar = Boolean(teacher.avatar) && motion !== null;
+    teacher.rig.bodyRoot.visible = !useKitAvatar;
+    if (teacher.avatar) {
+      teacher.avatar.root.visible = useKitAvatar;
+      if (useKitAvatar && motion) {
+        teacher.avatar.setMotion(motion, timeScale);
+        if (dt > 0) teacher.avatar.update(dt);
+      }
+    }
+  }
+
   private buildPlayerRig(): void {
+    this.avatarRequestId += 1;
+    this.playerAvatar?.dispose();
+    this.playerAvatar = null;
     if (this.playerRig) this.scene.remove(this.playerRig.root);
     const isFemale = this.playerGender === 'female';
     this.playerRig = createStudentModel(this.textures.contactShadow, {
@@ -1658,10 +1744,58 @@ export class BunkpurGameEngine {
     this.playerRig.root.rotation.y = this.playerMeshYaw;
     this.playerRig.root.visible = this.cameraMode === 'third' || this.mode === 'fight';
     this.scene.add(this.playerRig.root);
+    this.setPlayerAvatarMotion(
+      this.mode === 'fight' ? kitMotionFor(this.fightPlayerAction) : this.crouching ? null : this.seatedOn ? 'sit' : 'idle',
+    );
+
+    const requestId = this.avatarRequestId;
+    const rig = this.playerRig;
+    const avatarId = this.playerGender === 'male' ? 'arjun' : 'ananya';
+    void KitCharacterAvatar.load(avatarId, !this.isSoftwareGl && this.quality !== 'low')
+      .then((avatar) => {
+        if (this.disposed || requestId !== this.avatarRequestId || rig !== this.playerRig) {
+          avatar.dispose();
+          return;
+        }
+        this.playerAvatar = avatar;
+        avatar.setCastShadows(!this.isSoftwareGl && this.quality !== 'low');
+        rig.root.add(avatar.root);
+        this.setPlayerAvatarMotion(this.playerAvatarMotion);
+      })
+      .catch((error: unknown) => {
+        if (requestId === this.avatarRequestId) this.reportAvatarLoadFailure(avatarId, error);
+      });
+  }
+
+  private setPlayerAvatarMotion(
+    motion: KitAvatarMotion | null,
+    dt = 0,
+    timeScale = 1,
+  ): void {
+    this.playerAvatarMotion = motion;
+    if (!this.playerRig) return;
+    const useKitAvatar = Boolean(this.playerAvatar) && motion !== null;
+    this.playerRig.bodyRoot.visible = !useKitAvatar;
+    if (this.playerAvatar) {
+      this.playerAvatar.root.visible = useKitAvatar;
+      if (useKitAvatar && motion) {
+        this.playerAvatar.setMotion(motion, timeScale);
+        if (dt > 0) this.playerAvatar.update(dt);
+      }
+    }
+  }
+
+  private reportAvatarLoadFailure(avatarId: KitAvatarId, error: unknown): void {
+    if (this.disposed || this.avatarLoadWarnings.has(avatarId)) return;
+    this.avatarLoadWarnings.add(avatarId);
+    console.error(`Unable to load the ${avatarId} 3D character model; using the built-in character instead.`, error);
   }
 
   private buildSeatedClassmates(): void {
-    this.seatedClassmates.forEach((c) => this.scene.remove(c.rig.root));
+    this.seatedClassmates.forEach((c) => {
+      c.avatar?.dispose();
+      this.scene.remove(c.rig.root);
+    });
     this.seatedClassmates = [];
 
     const skinPalette = [0xe4b18c, 0xd9a076, 0xc98d63, 0xe8ba97, 0xd0946a];
@@ -1762,7 +1896,28 @@ export class BunkpurGameEngine {
         dt: 1.0,
       });
       this.scene.add(rig.root);
-      this.seatedClassmates.push({ seatId: seat.id, rig, phase: idx * 1.37 });
+      const classmate: SeatedClassmate = {
+        seatId: seat.id,
+        rig,
+        phase: idx * 1.37,
+        avatar: null,
+      };
+      this.seatedClassmates.push(classmate);
+      const avatarId = STUDENT_AVATARS[entry.gender][idx % STUDENT_AVATARS[entry.gender].length];
+      void KitCharacterAvatar.load(avatarId, false, isFemale ? 0.91 : 0.93)
+        .then((avatar) => {
+          if (this.disposed || !this.seatedClassmates.includes(classmate)) {
+            avatar.dispose();
+            return;
+          }
+          classmate.avatar = avatar;
+          avatar.setCastShadows(false);
+          rig.root.add(avatar.root);
+          rig.bodyRoot.visible = false;
+          avatar.setMotion('sit', 0.86 + (idx % 5) * 0.04);
+          avatar.update(idx * 0.12);
+        })
+        .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
     });
   }
 
@@ -1896,6 +2051,9 @@ export class BunkpurGameEngine {
 
   public setMode(mode: GameMode, opponentId?: FightOpponentId, studentName?: string): void {
     this.mode = mode;
+    this.setPlayerAvatarMotion(
+      mode === 'fight' ? kitMotionFor(this.fightPlayerAction) : this.crouching ? null : this.seatedOn ? 'sit' : 'idle',
+    );
     if (opponentId) this.fightOpponentId = opponentId;
     if (studentName?.trim()) this.studentName = studentName.trim().slice(0, 18);
     if (!this.initialized) return;
@@ -2269,6 +2427,9 @@ export class BunkpurGameEngine {
     });
     this.slashEffects = [];
 
+    this.fightAvatarRequestId += 1;
+    this.fightTeacherAvatar?.dispose();
+    this.fightTeacherAvatar = null;
     if (this.fightTeacherRig) {
       this.scene.remove(this.fightTeacherRig.root);
       this.fightTeacherRig = null;
@@ -2792,6 +2953,12 @@ export class BunkpurGameEngine {
     // Fast zero-overhead subtle breathing for all 38 seated Girls & Boys row classmates
     for (let i = 0; i < this.seatedClassmates.length; i++) {
       const c = this.seatedClassmates[i];
+      if (c.avatar) {
+        const dx = c.rig.root.position.x - this.px;
+        const dz = c.rig.root.position.z - this.pz;
+        if (dx * dx + dz * dz <= 38 * 38) c.avatar.update(dt);
+        continue;
+      }
       const br = Math.sin(this.totalTime * 1.85 + c.phase);
       c.rig.torso.rotation.x = 0.08 + br * 0.025;
       c.rig.head.rotation.x = 0.03 - br * 0.018;
@@ -3029,14 +3196,33 @@ export class BunkpurGameEngine {
             : this.sprinting
               ? 'run'
               : 'walk';
-      updateHumanoidAnimation(this.playerRig, {
-        action: animAction,
-        cycle: moving ? this.walkAnimCycle : 0,
-        actionTime: 0,
-        actionDur: 0,
-        time: this.totalTime,
-        dt,
-      });
+      const avatarMotion: KitAvatarMotion | null =
+        this.mode === 'fight' || this.crouching
+          ? null
+          : this.seatedOn
+            ? 'sit'
+            : !moving
+              ? 'idle'
+              : this.sprinting
+                ? 'run'
+                : 'walk';
+      const rate =
+        avatarMotion === 'walk'
+          ? speed / 5.1
+          : avatarMotion === 'run'
+            ? speed / 8.1
+            : 1;
+      this.setPlayerAvatarMotion(avatarMotion, dt, rate);
+      if (this.playerRig.bodyRoot.visible) {
+        updateHumanoidAnimation(this.playerRig, {
+          action: animAction,
+          cycle: moving ? this.walkAnimCycle : 0,
+          actionTime: 0,
+          actionDur: 0,
+          time: this.totalTime,
+          dt,
+        });
+      }
     }
 
     const shakeX = (Math.random() - 0.5) * this.shakeAmp * 0.22;
@@ -3322,14 +3508,29 @@ export class BunkpurGameEngine {
         t.targetZ = wp[1];
       }
 
-      updateHumanoidAnimation(t.rig, {
-        action: !isMoving ? 'idle' : t.state === 'chase' ? 'run' : 'walk',
-        cycle: t.walkCycle,
-        actionTime: 0,
-        actionDur: 0,
-        time: this.totalTime + t.waypointIdx,
+      const teacherMotion = teachingAtBoard
+        ? null
+        : !isMoving
+          ? 'idle'
+          : t.state === 'chase'
+            ? 'run'
+            : 'walk';
+      this.setTeacherAvatarMotion(
+        t,
+        teacherMotion,
         dt,
-      });
+        teacherMotion === 'run' ? t.cfg.chaseSpeed / 8.1 : teacherMotion === 'walk' ? spd / 5.1 : 1,
+      );
+      if (t.rig.bodyRoot.visible) {
+        updateHumanoidAnimation(t.rig, {
+          action: !isMoving ? 'idle' : t.state === 'chase' ? 'run' : 'walk',
+          cycle: t.walkCycle,
+          actionTime: 0,
+          actionDur: 0,
+          time: this.totalTime + t.waypointIdx,
+          dt,
+        });
+      }
 
       // Realistic classroom teaching gestures (pointing at chalkboard / explaining to Girls & Boys rows!)
       if (teachingAtBoard) {
@@ -3524,6 +3725,9 @@ export class BunkpurGameEngine {
     this.fightPopups = [];
 
     if (this.fightTeacherRig) {
+      this.fightTeacherAvatar?.dispose();
+      this.fightTeacherAvatar = null;
+      this.fightAvatarRequestId += 1;
       this.scene.remove(this.fightTeacherRig.root);
     }
     this.fightTeacherRig = createTeacherModel(opp.role, this.textures.contactShadow, 2.2, 50);
@@ -3534,11 +3738,13 @@ export class BunkpurGameEngine {
     this.fightTeacherRig.root.position.set(this.fightTeacherX, 0, this.fightTeacherZ);
     this.fightTeacherRig.root.rotation.y = this.fightTeacherYaw;
     this.scene.add(this.fightTeacherRig.root);
+    this.loadFightTeacherAvatar(this.fightTeacherRig, opp.role);
 
     if (this.playerRig) {
       this.playerRig.root.visible = true;
       this.playerRig.root.position.set(this.px, 0, this.pz);
       this.playerRig.root.rotation.y = this.playerMeshYaw;
+      this.setPlayerAvatarMotion(kitMotionFor(this.fightPlayerAction));
     }
 
     this.camSmoothPos.set(this.px + 1.05, 2.25, this.pz + 3.65);
@@ -3549,6 +3755,50 @@ export class BunkpurGameEngine {
     this.audio.playKoGong();
     this.showCaption(opp.name.toUpperCase(), opp.introLine, 'alert');
     this.audio.speakHindi(opp.introLineHi, opp.introLine, opp.role, true);
+  }
+
+  private loadFightTeacherAvatar(rig: TeacherRig, role: TeacherRole): void {
+    this.fightAvatarRequestId += 1;
+    const requestId = this.fightAvatarRequestId;
+    const avatarId = TEACHER_AVATARS[role];
+    const scale = role === 'principal' ? 1.08 : role === 'coordinator' || role === 'durgesh' ? 1.06 : 1;
+
+    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale)
+      .then((avatar) => {
+        if (
+          this.disposed ||
+          requestId !== this.fightAvatarRequestId ||
+          this.fightTeacherRig !== rig ||
+          this.mode !== 'fight'
+        ) {
+          avatar.dispose();
+          return;
+        }
+        this.fightTeacherAvatar = avatar;
+        avatar.setCastShadows(!this.isSoftwareGl && this.quality !== 'low');
+        rig.root.add(avatar.root);
+        this.setFightTeacherAvatarMotion(kitMotionFor(this.fightTeacherAction));
+      })
+      .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
+  }
+
+  private setFightTeacherAvatarMotion(
+    motion: KitAvatarMotion | null,
+    dt = 0,
+    timeScale = 1,
+  ): void {
+    const rig = this.fightTeacherRig;
+    const avatar = this.fightTeacherAvatar;
+    if (!rig) return;
+    const useKitAvatar = Boolean(avatar) && motion !== null;
+    rig.bodyRoot.visible = !useKitAvatar;
+    if (avatar) {
+      avatar.root.visible = useKitAvatar;
+      if (useKitAvatar && motion) {
+        avatar.setMotion(motion, timeScale);
+        if (dt > 0) avatar.update(dt);
+      }
+    }
   }
 
   private clampToArena(x: number, z: number, margin = 0.55): { x: number; z: number } {
@@ -3747,14 +3997,17 @@ export class BunkpurGameEngine {
       this.playerRig.root.visible = true;
       this.playerRig.root.position.set(this.px, 0, this.pz);
       this.playerRig.root.rotation.y = this.playerMeshYaw;
-      updateHumanoidAnimation(this.playerRig, {
-        action: this.fightPlayerAction,
-        cycle: this.walkAnimCycle,
-        actionTime: this.fightPlayerActionTime,
-        actionDur: this.fightPlayerActionDur,
-        time: this.totalTime,
-        dt,
-      });
+      this.setPlayerAvatarMotion(kitMotionFor(this.fightPlayerAction), dt);
+      if (this.playerRig.bodyRoot.visible) {
+        updateHumanoidAnimation(this.playerRig, {
+          action: this.fightPlayerAction,
+          cycle: this.walkAnimCycle,
+          actionTime: this.fightPlayerActionTime,
+          actionDur: this.fightPlayerActionDur,
+          time: this.totalTime,
+          dt,
+        });
+      }
     }
 
     // Animate Teacher rig
@@ -3768,14 +4021,17 @@ export class BunkpurGameEngine {
         const pulse = 1 + Math.sin(this.totalTime * 22) * 0.14;
         this.fightTeacherRig.telegraphRing.scale.set(pulse, pulse, 1);
       }
-      updateHumanoidAnimation(this.fightTeacherRig, {
-        action: this.fightTeacherAction,
-        cycle: this.fightTeacherWalkCycle,
-        actionTime: this.fightTeacherActionTime,
-        actionDur: this.fightTeacherActionDur,
-        time: this.totalTime + 1.2,
-        dt,
-      });
+      this.setFightTeacherAvatarMotion(kitMotionFor(this.fightTeacherAction), dt);
+      if (this.fightTeacherRig.bodyRoot.visible) {
+        updateHumanoidAnimation(this.fightTeacherRig, {
+          action: this.fightTeacherAction,
+          cycle: this.fightTeacherWalkCycle,
+          actionTime: this.fightTeacherActionTime,
+          actionDur: this.fightTeacherActionDur,
+          time: this.totalTime + 1.2,
+          dt,
+        });
+      }
     }
 
     // Dynamic 3D over-the-shoulder follow camera tracking right behind the player character toward the Teacher!
@@ -4412,6 +4668,14 @@ export class BunkpurGameEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.avatarRequestId += 1;
+    this.fightAvatarRequestId += 1;
+    this.playerAvatar?.dispose();
+    this.playerAvatar = null;
+    this.fightTeacherAvatar?.dispose();
+    this.fightTeacherAvatar = null;
+    this.teachers.forEach((teacher) => teacher.avatar?.dispose());
+    this.seatedClassmates.forEach((classmate) => classmate.avatar?.dispose());
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 

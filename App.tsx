@@ -28,11 +28,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { AsciiCinematicIntro, AsciiCinematicIntroHandle } from './components/AsciiCinematicIntro';
-import { Minimap } from './components/Minimap';
-import { MemeAudioEngine } from './game/audio';
-import { BunkpurGameEngine, LoadProgress } from './game/engine';
-import { FIGHT_OPPONENTS, SPAWN_ROOMS } from './game/map';
+import { AsciiCinematicIntro, AsciiCinematicIntroHandle } from './AsciiCinematicIntro';
+import { Minimap } from './Minimap';
+import { MemeAudioEngine } from './audio';
+import { BunkpurGameEngine, LoadProgress } from './engine';
+import { FIGHT_OPPONENTS, SPAWN_ROOMS } from './map';
 import {
   CharacterGender,
   FightOpponentId,
@@ -40,7 +40,7 @@ import {
   GraphicsQuality,
   HudSnapshot,
   SpawnRoomId,
-} from './game/types';
+} from './types';
 
 type AppStage = 'intro' | 'loading' | 'active';
 
@@ -86,7 +86,7 @@ function loadSavedQuality(): GraphicsQuality {
   } catch {
     // ignore storage errors
   }
-  return 'max';
+  return detectMobileDevice() ? 'medium' : 'max';
 }
 
 function loadSavedStudentName(): string {

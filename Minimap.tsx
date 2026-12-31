@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { GATE_POS, MAP_WALLS, WORLD_HALF } from '../game/map';
-import { HudSnapshot } from '../game/types';
+import { GATE_POS, MAP_WALLS, WORLD_HALF } from './map';
+import { HudSnapshot } from './types';
 
 interface MinimapProps {
   hud: HudSnapshot;

@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle } from 'react';
-import parodyPoster from '../assets/images/hus_hus_hus_poster_1798727893279.jpg';
-import { GraphicsQuality } from '../game/types';
+import parodyPoster from './hus_hus_hus_poster_1798727893279.jpg';
+import { GraphicsQuality } from './types';
 
 export interface AsciiCinematicIntroHandle {
   /** Returns the static parody poster URL so loading transitions seamlessly without running WebGL */
