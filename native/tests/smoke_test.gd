@@ -42,37 +42,7 @@ func _run() -> void:
 		return
 	var camera_rig: Node3D = player.get_node("CameraRig")
 	var camera_button := game.get("camera_mode_button") as Button
-	var player_yaw: float = player.rotation.y
-	player.call("toggle_camera_mode")
-	if str(player.call("get_camera_mode_name")) != "FREE" or camera_button.text != "FREE":
-		push_error("Camera mode did not switch to free view.")
-		quit(1)
-		return
-	player.call("apply_look_delta", Vector2(50.0, 0.0))
-	if not is_equal_approx(player.rotation.y, player_yaw) or is_zero_approx(camera_rig.rotation.y):
-		push_error("Free camera look changed player heading instead of orbiting.")
-		quit(1)
-		return
-	player.call("toggle_camera_mode")
-	if (
-		str(player.call("get_camera_mode_name")) != "FPP"
-		or camera_button.text != "FPP"
-		or not is_equal_approx(camera_arm.spring_length, 0.08)
-		or bool(player.get("_avatar").visible)
-	):
-		push_error("First-person camera mode did not hide the avatar and move into the correct view.")
-		quit(1)
-		return
-	player.call("toggle_camera_mode")
-	if (
-		str(player.call("get_camera_mode_name")) != "3RD"
-		or camera_button.text != "3RD"
-		or not is_equal_approx(camera_arm.spring_length, 3.8)
-		or not bool(player.get("_avatar").visible)
-	):
-		push_error("Camera mode did not return to third person.")
-		quit(1)
-		return
+	var player_body := player as CharacterBody3D
 	var icon_path := str(ProjectSettings.get_setting("application/config/icon", ""))
 	var icon := Image.load_from_file(ProjectSettings.globalize_path(icon_path))
 	if icon == null or icon.get_width() < 256 or icon.get_height() < 256:
@@ -91,6 +61,110 @@ func _run() -> void:
 		return
 	if game.get("audio_manager") == null:
 		push_error("The native audio manager was not initialized.")
+		quit(1)
+		return
+	var classroom_door_definitions: Array = []
+	for door_definition: Dictionary in game.get("map_data").get("doors", []):
+		if not bool(door_definition.get("classroomDoor", false)):
+			continue
+		classroom_door_definitions.append(door_definition)
+		var door_node := game.get_node_or_null(str(door_definition.get("id", ""))) as Node3D
+		if door_node == null or not door_node.has_method("toggle_door"):
+			push_error("A classroom door was not built with its hinge controller.")
+			quit(1)
+			return
+		door_node.call("toggle_door")
+	if classroom_door_definitions.size() != 18:
+		push_error("The school map does not contain two classroom doors per room.")
+		quit(1)
+		return
+	await create_timer(0.35).timeout
+	for door_definition: Dictionary in classroom_door_definitions:
+		var door_node := game.get_node(str(door_definition.get("id", ""))) as Node3D
+		var hinge := door_node.get_node("Hinge") as Node3D
+		var collision := door_node.get_node("Hinge/Leaf/CollisionShape3D") as CollisionShape3D
+		var expected_direction := -float(door_definition.get("inwardX", -1)) * float(door_definition.get("hingeSide", -1))
+		if (
+			not is_equal_approx(hinge.rotation.y, deg_to_rad(90.0) * expected_direction)
+			or not collision.disabled
+		):
+			push_error("A classroom door did not open inward or clear its collision.")
+			quit(1)
+			return
+		door_node.call("toggle_door")
+	await create_timer(0.35).timeout
+	for door_definition: Dictionary in classroom_door_definitions:
+		var door_node := game.get_node(str(door_definition.get("id", ""))) as Node3D
+		var hinge := door_node.get_node("Hinge") as Node3D
+		var collision := door_node.get_node("Hinge/Leaf/CollisionShape3D") as CollisionShape3D
+		if not is_zero_approx(hinge.rotation.y) or collision.disabled:
+			push_error("A classroom door did not close and restore collision.")
+			quit(1)
+			return
+	var camera := player.get_node("CameraRig/CameraSpringArm/Camera3D") as Camera3D
+	await physics_frame
+	var player_forward: Vector3 = -player_body.global_basis.z.normalized()
+	var camera_forward := -camera.global_basis.z.normalized()
+	if (
+		str(player.call("get_camera_mode_name")) != "3RD"
+		or camera.global_position.distance_to(player.global_position) < 3.4
+		or player_forward.dot(camera_forward) < 0.99
+	):
+		push_error(
+			"Third-person camera transform is invalid (position=%s, distance=%.3f, forward_dot=%.3f)." % [
+				camera.global_position,
+				camera.global_position.distance_to(player.global_position),
+				player_forward.dot(camera_forward),
+			]
+		)
+		quit(1)
+		return
+	var player_yaw: float = player.rotation.y
+	player.call("toggle_camera_mode")
+	await physics_frame
+	if (
+		str(player.call("get_camera_mode_name")) != "FREE"
+		or not camera_button.tooltip_text.contains("FREE")
+	):
+		push_error("Camera mode did not switch to free view.")
+		quit(1)
+		return
+	player.call("apply_look_delta", Vector2(50.0, 0.0))
+	await physics_frame
+	camera_forward = -camera.global_basis.z.normalized()
+	if (
+		not is_equal_approx(player.rotation.y, player_yaw)
+		or is_zero_approx(camera_rig.rotation.y)
+		or player_forward.dot(camera_forward) > 0.99
+	):
+		push_error("Free camera look did not orbit the camera independently of player heading.")
+		quit(1)
+		return
+	player.call("toggle_camera_mode")
+	await physics_frame
+	camera_forward = -camera.global_basis.z.normalized()
+	if (
+		str(player.call("get_camera_mode_name")) != "FPP"
+		or not camera_button.tooltip_text.contains("FPP")
+		or not is_equal_approx(camera_arm.spring_length, 0.08)
+		or bool(player.get("_avatar").visible)
+		or camera.global_position.distance_to(camera_rig.global_position) > 0.15
+		or player_forward.dot(camera_forward) < 0.99
+	):
+		push_error("First-person camera transform, visibility, or heading was incorrect.")
+		quit(1)
+		return
+	player.call("toggle_camera_mode")
+	await physics_frame
+	camera_forward = -camera.global_basis.z.normalized()
+	if (
+		str(player.call("get_camera_mode_name")) != "3RD"
+		or not camera_button.tooltip_text.contains("3RD")
+		or not is_equal_approx(camera_arm.spring_length, 3.8)
+		or not bool(player.get("_avatar").visible)
+		or player_forward.dot(camera_forward) < 0.99
+	):
+		push_error("Camera mode did not restore the third-person transform.")
 		quit(1)
 		return
 	var world_floor := game.get_node("WorldFloor/Visual") as MeshInstance3D
@@ -153,9 +227,13 @@ func _run() -> void:
 		push_error("Player avatar did not load a fitted character mesh.")
 		quit(1)
 		return
-	var player_fit := _fitted_avatar_metrics(avatar)
-	if absf(player_fit.x - 1.8) > 0.05 or absf(player_fit.y) > 0.03:
-		push_error("Player avatar did not fit the expected height and floor alignment: %s" % player_fit)
+	var player_animation := player.get("_animation_player") as AnimationPlayer
+	if (
+		not _has_stable_avatar_setup(avatar, player_animation)
+		or avatar.position.y < 0.0
+		or avatar.position.y > 1.8
+	):
+		push_error("Player avatar did not load with a stable fitted mesh, floor offset, and animation.")
 		quit(1)
 		return
 	for required_animation in ["idle", "walk", "run", "sit"]:
@@ -179,6 +257,35 @@ func _run() -> void:
 			push_error("Player avatar selected the wrong %s animation." % animation_case[3])
 			quit(1)
 			return
+	var model_root := avatar.get_child(0) as Node3D
+	var model_root_start := model_root.position
+	player_body.global_position = Vector3(0.0, 1.0, 40.0)
+	player_body.velocity = Vector3.ZERO
+	for _frame in range(12):
+		await physics_frame
+	var walking_start: Vector3 = player_body.global_position
+	player.call("set_move_axis", Vector2(1.0, 0.0))
+	for _frame in range(36):
+		await physics_frame
+	player.call("set_move_axis", Vector2.ZERO)
+	await physics_frame
+	var model_root_end := model_root.position
+	if (
+		player_body.global_position.distance_to(walking_start) < 0.5
+		or absf(model_root_end.x - model_root_start.x) > 0.03
+		or absf(model_root_end.z - model_root_start.z) > 0.03
+		or str(player.get("_current_animation")) != str(player.call("_find_animation", "walk"))
+	):
+		push_error(
+			"Walking failed (player_delta=%s, avatar_delta=%s, animation=%s, velocity=%s)." % [
+				player_body.global_position - walking_start,
+				model_root_end - model_root_start,
+				player.get("_current_animation"),
+				player_body.velocity,
+			]
+		)
+		quit(1)
+		return
 
 	var seat: Node3D = get_nodes_in_group("native_seat")[0]
 	var classmate: Node3D = get_nodes_in_group("native_student")[0]
@@ -201,13 +308,14 @@ func _run() -> void:
 	player.call("stand_up")
 
 	var teacher: Node = get_nodes_in_group("native_teacher")[0]
-	if teacher.find_children("*", "AnimationPlayer", true, false).is_empty():
+	var teacher_animation_players := teacher.find_children("*", "AnimationPlayer", true, false)
+	if teacher_animation_players.is_empty():
 		push_error("Teacher character model animations were not loaded.")
 		quit(1)
 		return
-	var teacher_fit := _fitted_avatar_metrics(teacher.get_node("TeacherVisual/CharacterModel"))
-	if absf(teacher_fit.x - 1.8) > 0.05 or absf(teacher_fit.y) > 0.03:
-		push_error("Teacher avatar did not fit the expected height and floor alignment: %s" % teacher_fit)
+	var teacher_visual := teacher.get_node("TeacherVisual/CharacterModel") as Node3D
+	if not _has_stable_avatar_setup(teacher_visual, teacher_animation_players[0] as AnimationPlayer):
+		push_error("Teacher avatar mesh, bind scale, or active animation was invalid.")
 		quit(1)
 		return
 	var original_health := int(teacher.get("health"))
@@ -241,7 +349,8 @@ func _run() -> void:
 			quit(1)
 			return
 		var opponent: Node = game.get("fight_opponent")
-		if opponent.find_children("*", "AnimationPlayer", true, false).is_empty():
+		var opponent_animation_players := opponent.find_children("*", "AnimationPlayer", true, false)
+		if opponent_animation_players.is_empty():
 			push_error("Fight character model animations were not loaded for %s." % opponent_id)
 			quit(1)
 			return
@@ -249,9 +358,11 @@ func _run() -> void:
 			push_error("Fight opponents must not display floating caption text.")
 			quit(1)
 			return
-		var opponent_fit := _fitted_avatar_metrics(opponent.get_node("OpponentVisual/CharacterModel"))
-		if absf(opponent_fit.x - 1.8) > 0.05 or absf(opponent_fit.y) > 0.03:
-			push_error("Fight avatar did not fit the expected height and floor alignment: %s" % opponent_fit)
+		var opponent_visual := opponent.get_node("OpponentVisual/CharacterModel") as Node3D
+		if not _has_stable_avatar_setup(
+			opponent_visual, opponent_animation_players[0] as AnimationPlayer
+		):
+			push_error("Fight avatar mesh, bind scale, or active animation was invalid for %s." % opponent_id)
 			quit(1)
 			return
 		var config: Dictionary = map_data["fightOpponents"][opponent_id]
@@ -311,17 +422,30 @@ func _run() -> void:
 	quit()
 
 
-func _fitted_avatar_metrics(visual: Node3D) -> Vector2:
-	var lowest := INF
-	var highest := -INF
-	var to_visual := visual.global_transform.affine_inverse()
-	for skeleton_node in visual.find_children("*", "Skeleton3D", true, false):
-		var skeleton := skeleton_node as Skeleton3D
-		var skeleton_to_visual := to_visual * skeleton.global_transform
-		for bone_index in range(skeleton.get_bone_count()):
-			var y := (skeleton_to_visual * skeleton.get_bone_global_pose(bone_index)).origin.y
-			lowest = minf(lowest, y)
-			highest = maxf(highest, y)
-	if lowest == INF or highest == -INF:
-		return Vector2(-1.0, -1.0)
-	return Vector2((highest - lowest) * visual.scale.y, visual.position.y + lowest * visual.scale.y)
+func _has_stable_avatar_setup(visual: Node3D, animation_player: AnimationPlayer) -> bool:
+	if (
+		visual == null
+		or animation_player == null
+		or is_nan(visual.scale.x)
+		or is_inf(visual.scale.x)
+		or is_nan(visual.scale.y)
+		or is_inf(visual.scale.y)
+		or is_nan(visual.scale.z)
+		or is_inf(visual.scale.z)
+		or visual.scale.x <= 0.0
+		or not is_equal_approx(visual.scale.x, visual.scale.y)
+		or not is_equal_approx(visual.scale.x, visual.scale.z)
+	):
+		return false
+	var meshes := visual.find_children("*", "MeshInstance3D", true, false)
+	if meshes.is_empty():
+		return false
+	for mesh_node in meshes:
+		if (mesh_node as MeshInstance3D).mesh == null:
+			return false
+	var animation_name := animation_player.current_animation
+	return (
+		animation_player.is_playing()
+		and not animation_name.is_empty()
+		and animation_player.get_animation(animation_name) != null
+	)

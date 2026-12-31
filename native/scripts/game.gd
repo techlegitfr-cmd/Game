@@ -6,6 +6,21 @@ const FIGHT_OPPONENT_SCRIPT = preload("res://scripts/fight_opponent.gd")
 const WORLD_BUILDER = preload("res://scripts/world_builder.gd")
 const SETTINGS_MENU_SCRIPT = preload("res://scripts/settings_menu.gd")
 const AUDIO_MANAGER_SCRIPT = preload("res://scripts/audio_manager.gd")
+const UI_ICONS := {
+	"camera": preload("res://assets/ui/camera.svg"),
+	"sprint": preload("res://assets/ui/sprint.svg"),
+	"crouch": preload("res://assets/ui/crouch.svg"),
+	"interact": preload("res://assets/ui/interact.svg"),
+	"attack": preload("res://assets/ui/attack.svg"),
+	"heavy": preload("res://assets/ui/heavy.svg"),
+	"dodge": preload("res://assets/ui/dodge.svg"),
+	"block": preload("res://assets/ui/block.svg"),
+	"menu": preload("res://assets/ui/menu.svg"),
+	"fight": preload("res://assets/ui/fight.svg"),
+	"health": preload("res://assets/ui/health.svg"),
+	"stamina": preload("res://assets/ui/stamina.svg"),
+	"explore": preload("res://assets/ui/explore.svg"),
+}
 
 var map_data: Dictionary = {}
 var player: CharacterBody3D
@@ -237,13 +252,21 @@ func _build_hud() -> void:
 	var stats_column := VBoxContainer.new()
 	stats_column.add_theme_constant_override("separation", 5)
 	stats_panel.add_child(stats_column)
-	hud_health_bar = _add_stat_bar(stats_column, "HP", Color("#71e0ae"))
-	hud_stamina_bar = _add_stat_bar(stats_column, "ST", Color("#7bc8ff"))
+	hud_health_bar = _add_stat_bar(stats_column, "health", Color("#71e0ae"))
+	hud_stamina_bar = _add_stat_bar(stats_column, "stamina", Color("#7bc8ff"))
 	hud_progress_label = Label.new()
+	hud_progress_label.accessibility_name = "Exploration progress"
+	hud_progress_label.accessibility_description = "Number of school areas explored"
 	hud_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_progress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_progress_label.add_theme_font_size_override("font_size", 13)
 	hud_progress_label.add_theme_color_override("font_color", Color("#d9e6e8"))
-	stats_column.add_child(hud_progress_label)
+	var progress_row := HBoxContainer.new()
+	progress_row.add_theme_constant_override("separation", 8)
+	stats_column.add_child(progress_row)
+	var explore_icon := _add_hud_icon(progress_row, UI_ICONS["explore"], "Exploration progress")
+	explore_icon.custom_minimum_size = Vector2(16, 16)
+	progress_row.add_child(hud_progress_label)
 
 	interrogation_panel = PanelContainer.new()
 	interrogation_panel.anchor_left = 0.18
@@ -295,37 +318,69 @@ func _build_hud() -> void:
 	touch_hud = Control.new()
 	touch_hud.name = "TouchHUD"
 	touch_hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	touch_hud.custom_minimum_size = Vector2(500, 220)
+	touch_hud.custom_minimum_size = Vector2(302, 226)
 	touch_hud.size = touch_hud.custom_minimum_size
 	root.add_child(touch_hud)
-	camera_mode_button = _add_action_button(touch_hud, "3RD", 0.84, 0.18, func() -> void: player.call("toggle_camera_mode"))
-	_add_action_button(touch_hud, "RUN", 0.84, 0.69, func() -> void: player.call("set_sprinting", true), func() -> void: player.call("set_sprinting", false))
-	_add_action_button(touch_hud, "CROUCH", 0.68, 0.69, func() -> void: player.call("set_crouching", true), func() -> void: player.call("set_crouching", false))
-	_add_action_button(touch_hud, "USE", 0.68, 0.18, func() -> void: player.emit_signal("interact_requested"))
-	_add_action_button(touch_hud, "HIT", 0.52, 0.69, func() -> void: player.emit_signal("attack_requested"))
-	_add_action_button(touch_hud, "HEAVY", 0.52, 0.18, func() -> void: player.call("request_heavy_attack"))
-	_add_action_button(touch_hud, "DODGE", 0.36, 0.18, func() -> void: player.call("dodge"))
-	_add_action_button(touch_hud, "BLOCK", 0.36, 0.69, func() -> void: player.call("set_blocking", true), func() -> void: player.call("set_blocking", false))
-	_add_action_button(touch_hud, "MENU", 0.84, -0.31, _open_pause_menu)
-	fight_menu_button = _add_action_button(touch_hud, "FIGHT", 0.68, -0.31, _open_fight_menu)
+	var action_backing := Panel.new()
+	action_backing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	action_backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var backing_style := StyleBoxFlat.new()
+	backing_style.bg_color = Color(0.025, 0.055, 0.07, 0.52)
+	backing_style.border_color = Color(0.22, 0.58, 0.54, 0.36)
+	backing_style.set_border_width_all(1)
+	backing_style.set_corner_radius_all(19)
+	action_backing.add_theme_stylebox_override("panel", backing_style)
+	touch_hud.add_child(action_backing)
+	camera_mode_button = _add_action_button(
+		touch_hud, "camera", "Camera view · change view mode", 0, 0,
+		func() -> void: player.call("toggle_camera_mode")
+	)
+	_add_action_button(
+		touch_hud, "interact", "Interact", 1, 0,
+		func() -> void: player.emit_signal("interact_requested")
+	)
+	fight_menu_button = _add_action_button(touch_hud, "fight", "Choose a fight opponent", 2, 0, _open_fight_menu)
+	_add_action_button(touch_hud, "menu", "Pause and settings", 3, 0, _open_pause_menu)
+	_add_action_button(touch_hud, "dodge", "Dodge", 0, 1, func() -> void: player.call("dodge"))
+	_add_action_button(touch_hud, "heavy", "Heavy attack", 1, 1, func() -> void: player.call("request_heavy_attack"))
+	_add_action_button(
+		touch_hud, "attack", "Attack", 2, 1,
+		func() -> void: player.emit_signal("attack_requested")
+	)
+	_add_action_button(
+		touch_hud, "block", "Block", 3, 1,
+		func() -> void: player.call("set_blocking", true),
+		func() -> void: player.call("set_blocking", false)
+	)
+	_add_action_button(
+		touch_hud, "crouch", "Crouch", 1, 2,
+		func() -> void: player.call("set_crouching", true),
+		func() -> void: player.call("set_crouching", false)
+	)
+	_add_action_button(
+		touch_hud, "sprint", "Sprint", 2, 2,
+		func() -> void: player.call("set_sprinting", true),
+		func() -> void: player.call("set_sprinting", false)
+	)
 
 
 func _on_camera_mode_changed(mode: String) -> void:
 	if is_instance_valid(camera_mode_button):
-		camera_mode_button.text = mode
+		camera_mode_button.tooltip_text = "Camera view · currently %s · tap to change" % mode
+		camera_mode_button.accessibility_description = "Currently %s. Activate to change camera view." % mode
 
 
-func _add_stat_bar(parent: Control, short_label: String, color: Color) -> ProgressBar:
+func _add_stat_bar(parent: Control, icon_name: String, color: Color) -> ProgressBar:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
-	var stat_label := Label.new()
-	stat_label.text = short_label
-	stat_label.custom_minimum_size.x = 24
-	stat_label.add_theme_font_size_override("font_size", 12)
-	stat_label.add_theme_color_override("font_color", Color("#d9e6e8"))
-	row.add_child(stat_label)
+	var stat_icon := _add_hud_icon(row, UI_ICONS[icon_name], "%s level" % icon_name.capitalize())
+	stat_icon.custom_minimum_size = Vector2(18, 18)
+	stat_icon.modulate = color
 	var bar := ProgressBar.new()
+	bar.accessibility_name = icon_name.capitalize()
+	bar.accessibility_description = "%s level" % icon_name.capitalize()
+	bar.tooltip_text = "%s level" % icon_name.capitalize()
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.custom_minimum_size.y = 12
 	bar.show_percentage = false
@@ -333,6 +388,16 @@ func _add_stat_bar(parent: Control, short_label: String, color: Color) -> Progre
 	bar.add_theme_stylebox_override("fill", _bar_style(color))
 	row.add_child(bar)
 	return bar
+
+
+func _add_hud_icon(parent: Control, texture: Texture2D, description: String) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.tooltip_text = description
+	parent.add_child(icon)
+	return icon
 
 
 func _bar_style(color: Color) -> StyleBoxFlat:
@@ -344,29 +409,43 @@ func _bar_style(color: Color) -> StyleBoxFlat:
 
 func _add_action_button(
 	parent: Control,
-	label: String,
-	left: float,
-	top: float,
+	icon_name: String,
+	description: String,
+	column: int,
+	row: int,
 	on_down: Callable,
 	on_up: Callable = Callable()
 ) -> Button:
 	var button := Button.new()
-	button.text = label
-	button.position = Vector2(parent.size.x * left, parent.size.y * top)
-	button.custom_minimum_size = Vector2(72, 54)
+	button.name = "Action%d%d" % [row, column]
+	button.accessibility_name = description
+	button.accessibility_description = description
+	button.tooltip_text = description
+	button.focus_mode = Control.FOCUS_ALL
+	button.icon = UI_ICONS[icon_name]
+	button.add_theme_constant_override("icon_max_width", 32)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.position = Vector2(9 + column * 70, 8 + row * 70)
+	button.custom_minimum_size = Vector2(64, 64)
 	button.size = button.custom_minimum_size
-	button.add_theme_font_size_override("font_size", 13)
-	button.add_theme_color_override("font_color", Color("#e9f4f2"))
-	button.add_theme_color_override("font_hover_color", Color("#071713"))
 	var normal_style := StyleBoxFlat.new()
-	normal_style.bg_color = Color(0.035, 0.09, 0.11, 0.82)
-	normal_style.border_color = Color(0.3, 0.76, 0.67, 0.72)
+	normal_style.bg_color = Color(0.045, 0.11, 0.13, 0.88)
+	normal_style.border_color = Color(0.3, 0.76, 0.67, 0.68)
 	normal_style.set_border_width_all(1)
-	normal_style.set_corner_radius_all(12)
+	normal_style.set_corner_radius_all(16)
+	normal_style.shadow_color = Color(0, 0, 0, 0.22)
+	normal_style.shadow_size = 3
 	button.add_theme_stylebox_override("normal", normal_style)
+	var hover_style := normal_style.duplicate() as StyleBoxFlat
+	hover_style.bg_color = Color(0.13, 0.31, 0.31, 0.95)
+	hover_style.border_color = Color("#83f2ce")
+	button.add_theme_stylebox_override("hover", hover_style)
+	button.add_theme_stylebox_override("focus", hover_style)
 	var pressed_style := StyleBoxFlat.new()
-	pressed_style.bg_color = Color("#74dfbd")
-	pressed_style.set_corner_radius_all(12)
+	pressed_style.bg_color = Color("#65d9b5")
+	pressed_style.border_color = Color("#b3ffe8")
+	pressed_style.set_border_width_all(2)
+	pressed_style.set_corner_radius_all(16)
 	button.add_theme_stylebox_override("pressed", pressed_style)
 	parent.add_child(button)
 	if on_up.is_valid():
@@ -529,10 +608,13 @@ func _on_interact_requested() -> void:
 	if nearest == null:
 		return
 	if nearest.is_in_group("native_door"):
-		nearest.visible = not nearest.visible
-		var collision := nearest.get_node_or_null("CollisionShape3D")
-		if collision is CollisionShape3D:
-			collision.set_deferred("disabled", not nearest.visible)
+		if nearest.has_method("toggle_door"):
+			nearest.call("toggle_door")
+		else:
+			nearest.visible = not nearest.visible
+			var collision := nearest.get_node_or_null("CollisionShape3D")
+			if collision is CollisionShape3D:
+				collision.set_deferred("disabled", not nearest.visible)
 		audio_manager.call("play_sfx", &"interaction")
 		return
 	if nearest.is_in_group("native_locker"):

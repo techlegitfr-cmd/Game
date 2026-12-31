@@ -8,6 +8,12 @@ signal settings_changed(settings: Dictionary)
 signal settings_save_failed(error_code: int)
 
 const CONFIG_PATH := "user://settings_menu.cfg"
+const MENU_ICONS := {
+	"play": preload("res://assets/ui/play.svg"),
+	"settings": preload("res://assets/ui/settings.svg"),
+	"quit": preload("res://assets/ui/quit.svg"),
+	"back": preload("res://assets/ui/back.svg"),
+}
 const DEFAULT_SETTINGS := {
 	"look_sensitivity": 1.0,
 	"hud_visible": true,
@@ -218,9 +224,9 @@ func _show_menu() -> void:
 	_screen = VBoxContainer.new()
 	_screen.add_theme_constant_override("separation", 12)
 	_stack.add_child(_screen)
-	_add_action_button(_screen, "ENTER THE WORLD", "01  /  PLAY", _on_start_pressed, true)
-	_add_action_button(_screen, "SETTINGS", "02  /  PERSONALIZE", _on_settings_pressed, false)
-	_add_action_button(_screen, "QUIT GAME", "03  /  EXIT", _on_quit_pressed, false)
+	_add_action_button(_screen, "ENTER THE WORLD", "01  /  PLAY", MENU_ICONS["play"], "Start the game", _on_start_pressed, true)
+	_add_action_button(_screen, "SETTINGS", "02  /  PERSONALIZE", MENU_ICONS["settings"], "Open settings", _on_settings_pressed, false)
+	_add_action_button(_screen, "QUIT GAME", "03  /  EXIT", MENU_ICONS["quit"], "Quit the game", _on_quit_pressed, false)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -237,7 +243,7 @@ func _show_settings() -> void:
 	var heading := HBoxContainer.new()
 	heading.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_stack.add_child(heading)
-	var back := _small_button("←  BACK")
+	var back := _small_button("BACK", MENU_ICONS["back"])
 	back.pressed.connect(_show_menu)
 	heading.add_child(back)
 	var heading_title := _label("PLAYER SETTINGS", 23, _text_primary)
@@ -350,17 +356,29 @@ func _add_action_button(
 	parent: Control,
 	title: String,
 	detail: String,
+	icon: Texture2D,
+	description: String,
 	action: Callable,
 	primary: bool
 ) -> void:
 	var button := Button.new()
+	button.accessibility_name = title
+	button.accessibility_description = description
+	button.tooltip_text = description
+	button.focus_mode = Control.FOCUS_ALL
 	button.custom_minimum_size = Vector2(0, 64)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.text = "%s\n%s" % [title, detail]
+	button.icon = icon
+	button.add_theme_constant_override("icon_max_width", 28)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.add_theme_font_size_override("font_size", 16)
 	button.add_theme_color_override("font_color", Color("#071713") if primary else _text_primary)
 	button.add_theme_color_override("font_hover_color", Color("#071713") if primary else _accent)
 	button.add_theme_color_override("font_pressed_color", Color("#071713"))
+	button.add_theme_color_override("icon_normal_color", Color("#071713") if primary else _accent)
+	button.add_theme_color_override("icon_hover_color", Color("#071713"))
+	button.add_theme_color_override("icon_pressed_color", Color("#071713"))
 	button.add_theme_stylebox_override("normal", _button_style(primary, false))
 	button.add_theme_stylebox_override("hover", _button_style(primary, true))
 	button.add_theme_stylebox_override("pressed", _button_style(true, false))
@@ -369,9 +387,14 @@ func _add_action_button(
 	parent.add_child(button)
 
 
-func _small_button(text: String) -> Button:
+func _small_button(text: String, icon: Texture2D = null) -> Button:
 	var button := Button.new()
 	button.text = text
+	button.icon = icon
+	button.add_theme_constant_override("icon_max_width", 18)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.accessibility_name = text
+	button.tooltip_text = text
 	button.flat = true
 	button.add_theme_font_size_override("font_size", 12)
 	button.add_theme_color_override("font_color", _accent)

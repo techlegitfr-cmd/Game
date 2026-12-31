@@ -1,5 +1,7 @@
 extends RefCounted
 
+const HINGED_DOOR_SCRIPT = preload("res://scripts/hinged_door.gd")
+
 static func build(parent: Node3D, data: Dictionary) -> void:
 	if parent == null or data.is_empty():
 		return
@@ -139,6 +141,10 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 		var width := maxf(float(item.get("width", 1.0)), 0.2)
 		var height := maxf(float(item.get("height", 2.8)), 0.2)
 		var axis := str(item.get("axis", "x"))
+		if bool(item.get("classroomDoor", false)):
+			var door_node := _add_hinged_classroom_door(parent, item, width, height, materials["wood"])
+			_add_interaction(door_node, "native_door", item)
+			continue
 		var door_size := Vector3(width, height, 0.16) if axis == "x" else Vector3(0.16, height, width)
 		var door_kind := str(item.get("kind", "wood"))
 		var door_material: Material = materials["gate"] if door_kind == "campus_gate" else materials["wood"]
@@ -343,6 +349,48 @@ static func _add_solid_box(parent: Node3D, center: Vector3, size: Vector3, mater
 	body.add_child(collision)
 	parent.add_child(body)
 	return body
+
+
+static func _add_hinged_classroom_door(
+	parent: Node3D,
+	item: Dictionary,
+	width: float,
+	height: float,
+	material: Material
+) -> Node3D:
+	var door := Node3D.new()
+	door.name = str(item.get("id", "ClassroomDoor"))
+	door.set_script(HINGED_DOOR_SCRIPT)
+	door.set("open_direction", -float(item.get("inwardX", -1)) * float(item.get("hingeSide", -1)))
+	door.position = Vector3(
+		float(item.get("x", 0.0)),
+		height * 0.5,
+		float(item.get("z", 0.0))
+	)
+
+	var hinge_side := float(item.get("hingeSide", -1))
+	var hinge := Node3D.new()
+	hinge.name = "Hinge"
+	hinge.position.z = hinge_side * width * 0.5
+	door.add_child(hinge)
+
+	var leaf := StaticBody3D.new()
+	leaf.name = "Leaf"
+	leaf.position.z = -hinge_side * width * 0.5
+	hinge.add_child(leaf)
+	var visual := MeshInstance3D.new()
+	visual.name = "Visual"
+	visual.mesh = _box_mesh(Vector3(0.16, height, width))
+	visual.material_override = material
+	leaf.add_child(visual)
+	var collision := CollisionShape3D.new()
+	collision.name = "CollisionShape3D"
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.16, height, width)
+	collision.shape = shape
+	leaf.add_child(collision)
+	parent.add_child(door)
+	return door
 
 
 static func _add_mesh(parent: Node3D, mesh: ArrayMesh, material: Material, position: Vector3, yaw: float, node_name: String) -> MeshInstance3D:

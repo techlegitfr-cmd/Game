@@ -27,4 +27,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The WAV sound effects in this directory were synthesized specifically for this game using simple tones, noise, and envelopes; they contain no third-party samples.
+Original synthesized sound effects
+- Files: footstep.wav, pickup.wav, interaction.wav, attack.wav, heavy_attack.wav, hit.wav, menu_open.wav, menu_confirm.wav, menu_cancel.wav.
+- Author/source: Original procedural synthesis created specifically for this game; no third-party samples or recordings are used.
+- Method: Lightweight sine-wave, filtered-noise, and amplitude-envelope synthesis, rendered as 22,050 Hz mono 16-bit PCM WAV. Effects use short attack/decay shapes and restrained peak levels; gameplay effects include small playback-pitch variation.
+- License: Original project content; no external audio license or attribution applies.

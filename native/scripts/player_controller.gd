@@ -38,6 +38,7 @@ var _hidden := false
 var _blocking := false
 var _dodge_timer := 0.0
 var _pitch := 0.0
+var _pending_look_delta := Vector2.ZERO
 var _current_animation := ""
 var _animation_player: AnimationPlayer
 var _avatar: Node3D
@@ -59,6 +60,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_apply_pending_look()
 	var keyboard_axis := Input.get_vector(
 		"move_left", "move_right", "move_forward", "move_back"
 	)
@@ -75,6 +77,7 @@ func _physics_process(delta: float) -> void:
 
 	var sprinting := _sprinting or Input.is_action_pressed("sprint")
 	var crouching := _crouching or Input.is_action_pressed("crouch")
+	camera_rig.position.y = 1.05 if crouching or is_sitting else 1.55
 	var can_sprint := sprinting and not crouching and stamina > 0.0
 	if can_sprint and axis.length_squared() > 0.0:
 		_set_stamina(stamina - 24.0 * delta)
@@ -124,16 +127,24 @@ func set_move_axis(axis: Vector2) -> void:
 
 
 func apply_look_delta(delta: Vector2) -> void:
+	_pending_look_delta += delta
+
+
+func _apply_pending_look() -> void:
+	if _pending_look_delta.is_zero_approx():
+		return
+	var look_delta := _pending_look_delta
+	_pending_look_delta = Vector2.ZERO
 	if _camera_mode == CameraMode.FREE_VIEW:
 		camera_rig.rotation.y = wrapf(
-			camera_rig.rotation.y - delta.x * look_sensitivity,
+			camera_rig.rotation.y - look_delta.x * look_sensitivity,
 			-PI,
 			PI
 		)
 	else:
-		rotate_y(-delta.x * look_sensitivity)
+		rotation.y = wrapf(rotation.y - look_delta.x * look_sensitivity, -PI, PI)
 	var pitch_limit := deg_to_rad(pitch_limit_degrees)
-	_pitch = clampf(_pitch - delta.y * look_sensitivity, -pitch_limit, pitch_limit)
+	_pitch = clampf(_pitch - look_delta.y * look_sensitivity, -pitch_limit, pitch_limit)
 	camera_rig.rotation.x = _pitch
 
 
@@ -143,8 +154,6 @@ func set_sprinting(enabled: bool) -> void:
 
 func set_crouching(enabled: bool) -> void:
 	_crouching = enabled
-	if not is_sitting:
-		camera_rig.position.y = 1.05 if enabled else 1.55
 
 
 func set_hidden(enabled: bool) -> void:
@@ -159,11 +168,11 @@ func sit_at(seat_position: Vector3, face_yaw: float) -> void:
 	global_position.z = seat_position.z
 	rotation.y = face_yaw
 	camera_rig.position.y = 1.05
+	reset_physics_interpolation()
 
 
 func stand_up() -> void:
 	is_sitting = false
-	camera_rig.position.y = 1.05 if _crouching else 1.55
 
 
 func toggle_camera_mode() -> void:
@@ -360,7 +369,9 @@ func _prepare_avatar_animations(model: Node3D) -> void:
 
 
 func _update_camera_mode() -> void:
-	camera_arm.spring_length = 0.08 if _camera_mode == CameraMode.FIRST_PERSON else third_person_distance
+	var first_person := _camera_mode == CameraMode.FIRST_PERSON
+	camera_arm.spring_length = 0.08 if first_person else third_person_distance
+	camera.position.z = 0.0 if first_person else -third_person_distance
 	if _avatar != null:
 		_avatar.visible = _camera_mode != CameraMode.FIRST_PERSON and not _hidden
 	if _camera_mode != CameraMode.FREE_VIEW:

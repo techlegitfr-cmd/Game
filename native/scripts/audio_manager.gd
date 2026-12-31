@@ -12,6 +12,17 @@ const SFX_STREAMS: Dictionary = {
 	&"menu_confirm": preload("res://assets/audio/menu_confirm.wav"),
 	&"menu_cancel": preload("res://assets/audio/menu_cancel.wav"),
 }
+const SFX_PITCH_RANGES: Dictionary = {
+	&"footstep": Vector2(0.94, 1.06),
+	&"pickup": Vector2(0.98, 1.02),
+	&"interaction": Vector2(0.98, 1.02),
+	&"attack": Vector2(0.96, 1.04),
+	&"heavy_attack": Vector2(0.97, 1.03),
+	&"hit": Vector2(0.96, 1.04),
+	&"menu_open": Vector2(0.99, 1.01),
+	&"menu_confirm": Vector2(0.99, 1.01),
+	&"menu_cancel": Vector2(0.99, 1.01),
+}
 const CAMPUS_MUSIC: AudioStream = preload("res://assets/audio/campus_theme.mp3")
 const SFX_PLAYER_COUNT := 8
 const FOOTSTEP_INTERVAL_MSEC := 150
@@ -85,6 +96,8 @@ func play_sfx(event: StringName) -> void:
 		_next_sfx_player = (_next_sfx_player + 1) % _sfx_players.size()
 	player.stream = stream
 	player.volume_db = _volume_to_db(sfx_volume)
+	var pitch_range: Vector2 = SFX_PITCH_RANGES.get(StringName(key), Vector2.ONE)
+	player.pitch_scale = randf_range(pitch_range.x, pitch_range.y)
 	player.play()
 
 
