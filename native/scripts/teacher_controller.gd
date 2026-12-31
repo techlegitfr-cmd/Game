@@ -36,6 +36,8 @@ var _lost_sight_timer := 0.0
 var _has_investigation_target := false
 var _did_catch := false
 var _visual_root: Node3D
+var _animation_player: AnimationPlayer
+var _current_animation := ""
 
 
 func configure(new_config: Dictionary, new_player: Node3D) -> void:
@@ -84,13 +86,15 @@ func take_damage(amount: int) -> void:
 
 
 func _ready() -> void:
-	_refresh_visual()
+	if not config.is_empty():
+		_refresh_visual()
 
 
 func _physics_process(delta: float) -> void:
 	if _did_catch or not is_instance_valid(player):
 		return
 
+	var previous_position := global_position
 	var is_hidden := bool(player.get_meta("hidden_in_locker", false))
 	_update_awareness(delta)
 	if not is_hidden and _is_caught_in_range():
@@ -119,6 +123,8 @@ func _physics_process(delta: float) -> void:
 				speed = _patrol_speed
 
 	_move_toward_target(target, speed, delta)
+	var moved_speed := _horizontal_distance(previous_position, global_position) / maxf(delta, 0.001)
+	_update_visual_animation(moved_speed)
 
 
 func _update_awareness(delta: float) -> void:
@@ -293,48 +299,142 @@ func _refresh_visual() -> void:
 	add_child(_visual_root)
 
 	var avatar_path := _avatar_path_for_role(str(config.get("role", "")))
-	var avatar: PackedScene
-	if not avatar_path.is_empty() and ResourceLoader.exists(avatar_path):
-		avatar = load(avatar_path) as PackedScene
-	if avatar != null:
-		var instance := avatar.instantiate()
-		if instance is Node3D:
-			_visual_root.add_child(instance)
-		else:
-			instance.queue_free()
-			_add_capsule_fallback()
+	if avatar_path.is_empty():
+		push_error("No character model is mapped for teacher role '%s'." % str(config.get("role", "")))
+		return
+	if not ResourceLoader.exists(avatar_path):
+		push_error("Teacher character model not found: %s" % avatar_path)
+		return
+	var avatar := load(avatar_path) as PackedScene
+	if avatar == null:
+		push_error("Teacher character model is not a PackedScene: %s" % avatar_path)
+		return
+	var instance := avatar.instantiate()
+	if not instance is Node3D:
+		instance.queue_free()
+		push_error("Teacher character model root is not Node3D: %s" % avatar_path)
+		return
+
+	var visual := Node3D.new()
+	visual.name = "CharacterModel"
+	_visual_root.add_child(visual)
+	visual.add_child(instance)
+	if not _fit_avatar(visual, 1.8):
+		_visual_root.queue_free()
+		_visual_root = null
+		push_error("Teacher character model has no usable 3D mesh: %s" % avatar_path)
+		return
+	var players := instance.find_children("*", "AnimationPlayer", true, false)
+	if not players.is_empty():
+		_animation_player = players[0] as AnimationPlayer
+		_prepare_avatar_animations(instance as Node3D)
+		_update_visual_animation(0.0)
 	else:
-		_add_capsule_fallback()
+		push_error("Teacher character model has no AnimationPlayer: %s" % avatar_path)
 
 
-func _add_capsule_fallback() -> void:
-	var capsule := MeshInstance3D.new()
-	capsule.name = "TeacherCapsule"
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.42
-	mesh.height = 1.8
-	capsule.mesh = mesh
-	capsule.position.y = 0.9
+func _fit_avatar(visual: Node3D, target_height: float) -> bool:
+	var mesh_instances := visual.find_children("*", "MeshInstance3D", true, false)
+	if mesh_instances.is_empty():
+		return false
+	var bounds := AABB()
+	var has_bounds := false
+	var skeletons := visual.find_children("*", "Skeleton3D", true, false)
+	for child in skeletons:
+		var skeleton := child as Skeleton3D
+		var to_visual := visual.global_transform.affine_inverse() * skeleton.global_transform
+		for bone_index in range(skeleton.get_bone_count()):
+			var point := to_visual * skeleton.get_bone_global_pose(bone_index).origin
+			if not has_bounds:
+				bounds = AABB(point, Vector3.ZERO)
+				has_bounds = true
+			else:
+				bounds = bounds.expand(point)
+	if not has_bounds:
+		for child in mesh_instances:
+			var mesh_instance := child as MeshInstance3D
+			if mesh_instance.mesh == null:
+				continue
+			var mesh_bounds := mesh_instance.get_aabb()
+			var to_visual := visual.global_transform.affine_inverse() * mesh_instance.global_transform
+			for x in [mesh_bounds.position.x, mesh_bounds.end.x]:
+				for y in [mesh_bounds.position.y, mesh_bounds.end.y]:
+					for z in [mesh_bounds.position.z, mesh_bounds.end.z]:
+						var point := to_visual * Vector3(x, y, z)
+						if not has_bounds:
+							bounds = AABB(point, Vector3.ZERO)
+							has_bounds = true
+						else:
+							bounds = bounds.expand(point)
+	if not has_bounds or bounds.size.y <= 0.1:
+		return false
 
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color.from_string(str(config.get("color", "#60a5fa")), Color(0.25, 0.55, 0.9))
-	material.roughness = 0.72
-	capsule.material_override = material
-	_visual_root.add_child(capsule)
+	var fit_scale := target_height / bounds.size.y
+	visual.scale = Vector3.ONE * fit_scale
+	visual.position.y = -bounds.position.y * fit_scale
+	return true
+
+
+func _update_visual_animation(moving_speed: float) -> void:
+	if _animation_player == null:
+		return
+	var wanted := "walk" if moving_speed > 0.08 else "idle"
+	var animation_name := _find_animation(wanted)
+	if animation_name.is_empty():
+		push_error("Teacher character is missing the required '%s' animation." % wanted)
+		return
+	if animation_name == _current_animation:
+		return
+	_current_animation = animation_name
+	var animation := _animation_player.get_animation(animation_name)
+	animation.loop_mode = Animation.LOOP_PINGPONG if wanted == "idle" else Animation.LOOP_LINEAR
+	_animation_player.play(animation_name, 0.18)
+
+
+func _prepare_avatar_animations(model: Node3D) -> void:
+	var animation_root := _animation_player.get_node_or_null(_animation_player.root_node)
+	for animation_name in _animation_player.get_animation_list():
+		var animation := _animation_player.get_animation(animation_name)
+		var short_name := animation_name.to_lower().get_slice(
+			"/", animation_name.get_slice_count("/") - 1
+		)
+		if short_name in ["idle", "sit"]:
+			animation.length = minf(animation.length, 2.9)
+		for track_index in range(animation.get_track_count()):
+			if animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D:
+				continue
+			var track_path := animation.track_get_path(track_index)
+			var target: Node
+			if animation_root != null:
+				target = animation_root.get_node_or_null(
+					NodePath(track_path.get_concatenated_names())
+				)
+			if target != model:
+				continue
+			for key_index in range(animation.track_get_key_count(track_index)):
+				var position: Vector3 = animation.track_get_key_value(track_index, key_index)
+				position.x = 0.0
+				position.z = 0.0
+				animation.track_set_key_value(track_index, key_index, position)
+
+
+func _find_animation(wanted: String) -> String:
+	var candidates: Array[String] = []
+	for animation_name in _animation_player.get_animation_list():
+		var normalized := animation_name.to_lower().replace(" ", "_")
+		var short_name := normalized.get_slice("/", normalized.get_slice_count("/") - 1)
+		if short_name == wanted:
+			return animation_name
+		if short_name.split("_").has(wanted):
+			candidates.append(animation_name)
+	return candidates[0] if not candidates.is_empty() else ""
 
 
 func _avatar_path_for_role(role: String) -> String:
 	if not AVATARS.has(role):
 		return ""
 	var avatar_name: String = AVATARS[role]
-	var candidates := [
-		"res://native/assets/people/%s.glb" % avatar_name,
-		"res://assets/people/%s.glb" % avatar_name,
-	]
-	for path: String in candidates:
-		if ResourceLoader.exists(path):
-			return path
-	return ""
+	return "res://assets/people/%s.glb" % avatar_name
 
 
 func _ground_position(position: Vector3) -> Vector3:

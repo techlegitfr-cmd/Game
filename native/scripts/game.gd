@@ -4,11 +4,18 @@ const PLAYER_SCENE = preload("res://scenes/player.tscn")
 const TEACHER_CONTROLLER = preload("res://scripts/teacher_controller.gd")
 const FIGHT_OPPONENT_SCRIPT = preload("res://scripts/fight_opponent.gd")
 const WORLD_BUILDER = preload("res://scripts/world_builder.gd")
+const SETTINGS_MENU_SCRIPT = preload("res://scripts/settings_menu.gd")
+const AUDIO_MANAGER_SCRIPT = preload("res://scripts/audio_manager.gd")
 
 var map_data: Dictionary = {}
 var player: CharacterBody3D
-var hud_label: Label
-var message_label: Label
+var hud_health_bar: ProgressBar
+var hud_stamina_bar: ProgressBar
+var hud_progress_label: Label
+var hud_root: Control
+var touch_hud: Control
+var settings_menu: CanvasLayer
+var audio_manager: Node
 var interrogation_panel: PanelContainer
 var interrogation_question: Label
 var interrogation_options: VBoxContainer
@@ -26,7 +33,9 @@ var escaped := false
 var strikes := 0
 var is_interrogating := false
 var fight_mode := false
-var last_message_time := 0.0
+var game_running := false
+var touch_enabled := true
+var _footstep_elapsed := 0.0
 var move_touch_id := -1
 var look_touch_id := -1
 var move_touch_origin := Vector2.ZERO
@@ -81,42 +90,97 @@ func _ready() -> void:
 		teacher.connect("caught", _on_teacher_caught)
 
 	_build_hud()
-	_show_message("Explore the school. Avoid the teachers!", 5.0)
+	audio_manager = AUDIO_MANAGER_SCRIPT.new()
+	add_child(audio_manager)
+	settings_menu = SETTINGS_MENU_SCRIPT.new()
+	add_child(settings_menu)
+	settings_menu.start_requested.connect(_on_start_requested)
+	settings_menu.settings_changed.connect(_on_settings_changed)
+	_on_settings_changed(settings_menu.call("get_settings"))
+	call_deferred("_apply_saved_settings")
+	player.set_physics_process(false)
+	for teacher in get_tree().get_nodes_in_group("native_teacher"):
+		teacher.set_physics_process(false)
+
+
+func _apply_saved_settings() -> void:
+	if is_instance_valid(settings_menu):
+		_on_settings_changed(settings_menu.call("get_settings"))
+
+
+func _on_settings_changed(settings: Dictionary) -> void:
+	touch_enabled = bool(settings.get("touch_enabled", true))
+	if is_instance_valid(player):
+		player.set(
+			"look_sensitivity",
+			0.003 * clampf(float(settings.get("look_sensitivity", 1.0)), 0.2, 3.0)
+		)
+	if is_instance_valid(settings_menu):
+		settings_menu.call("apply_hud_settings", hud_root)
+		settings_menu.call("apply_touch_hud_settings", touch_hud)
+		var is_mobile := OS.has_feature("android") or OS.has_feature("ios")
+		touch_hud.visible = touch_enabled and is_mobile
+
+
+func _on_start_requested() -> void:
+	game_running = true
+	player.set_physics_process(true)
+	for teacher in get_tree().get_nodes_in_group("native_teacher"):
+		teacher.set_physics_process(true)
+	audio_manager.call("play_sfx", &"menu_confirm")
+	audio_manager.call("play_music", &"campus", 1.0)
+
+
+func _open_pause_menu() -> void:
+	if is_interrogating or fight_mode or not is_instance_valid(settings_menu):
+		return
+	game_running = false
+	player.set_physics_process(false)
+	for teacher in get_tree().get_nodes_in_group("native_teacher"):
+		teacher.set_physics_process(false)
+	audio_manager.call("play_sfx", &"menu_open")
+	audio_manager.call("stop_music", 0.5)
+	settings_menu.call("open_menu")
+
+
+func _update_footsteps(delta: float) -> void:
+	_footstep_elapsed = maxf(0.0, _footstep_elapsed - delta)
+	var horizontal_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	if player.is_on_floor() and horizontal_speed > 0.8 and _footstep_elapsed <= 0.0:
+		audio_manager.call("play_sfx", &"footstep")
+		_footstep_elapsed = 0.42 if bool(player.get("is_running")) else 0.58
 
 
 func _process(delta: float) -> void:
-	if player == null:
+	if player == null or not game_running:
 		return
 	_update_exploration()
 	_update_pickups()
+	_update_footsteps(delta)
 	if not escaped and explored_zones.size() == zone_targets.size():
 		var distance_to_gate := Vector2(player.global_position.x, player.global_position.z).distance_to(Vector2(0.0, -41.0))
 		if distance_to_gate < 3.0:
 			escaped = true
-			_show_message("You escaped the school!", 8.0)
+			audio_manager.call("play_sfx", &"menu_confirm")
 			player.set_physics_process(false)
-	if hud_label != null:
-		hud_label.text = "HP %d/%d  Stamina %d%%\nZones: %d/%d   Keys: %d   Samosas: %d   Tiffins: %d   Strikes: %d/3" % [
-			int(player.get("health")),
-			int(player.get("max_health")),
-			roundi(float(player.get("stamina"))),
-			explored_zones.size(),
-			zone_targets.size(),
-			keys_collected,
-			samosas_collected,
-			tiffins_collected,
-			strikes,
-		]
+	if hud_health_bar != null:
+		hud_health_bar.max_value = float(player.get("max_health"))
+		hud_health_bar.value = float(player.get("health"))
+	if hud_stamina_bar != null:
+		hud_stamina_bar.max_value = float(player.get("max_stamina"))
+		hud_stamina_bar.value = float(player.get("stamina"))
+	if hud_progress_label != null:
+		hud_progress_label.text = "%02d / %02d" % [explored_zones.size(), zone_targets.size()]
 	if fight_mode:
 		_update_fight_hud()
-	if last_message_time > 0.0:
-		last_message_time -= delta
-		if last_message_time <= 0.0 and message_label != null:
-			message_label.text = ""
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if player == null:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if game_running and not is_interrogating and not fight_mode:
+			_open_pause_menu()
+		return
+	if player == null or not game_running or not touch_enabled:
 		return
 	var screen_width := get_viewport().get_visible_rect().size.x
 	if event is InputEventScreenTouch:
@@ -149,19 +213,35 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
-	hud_label = Label.new()
-	hud_label.position = Vector2(22, 18)
-	hud_label.add_theme_font_size_override("font_size", 24)
-	root.add_child(hud_label)
-
-	message_label = Label.new()
-	message_label.anchor_left = 0.2
-	message_label.anchor_right = 0.8
-	message_label.anchor_top = 0.08
-	message_label.anchor_bottom = 0.18
-	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	message_label.add_theme_font_size_override("font_size", 30)
-	root.add_child(message_label)
+	hud_root = Control.new()
+	hud_root.name = "GameplayHUD"
+	hud_root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	hud_root.custom_minimum_size = Vector2(260, 92)
+	hud_root.size = hud_root.custom_minimum_size
+	root.add_child(hud_root)
+	var stats_panel := PanelContainer.new()
+	stats_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stats_style := StyleBoxFlat.new()
+	stats_style.bg_color = Color(0.035, 0.075, 0.09, 0.78)
+	stats_style.border_color = Color(0.25, 0.72, 0.62, 0.72)
+	stats_style.set_border_width_all(1)
+	stats_style.set_corner_radius_all(10)
+	stats_style.content_margin_left = 12
+	stats_style.content_margin_right = 12
+	stats_style.content_margin_top = 8
+	stats_style.content_margin_bottom = 8
+	stats_panel.add_theme_stylebox_override("panel", stats_style)
+	hud_root.add_child(stats_panel)
+	var stats_column := VBoxContainer.new()
+	stats_column.add_theme_constant_override("separation", 5)
+	stats_panel.add_child(stats_column)
+	hud_health_bar = _add_stat_bar(stats_column, "HP", Color("#71e0ae"))
+	hud_stamina_bar = _add_stat_bar(stats_column, "ST", Color("#7bc8ff"))
+	hud_progress_label = Label.new()
+	hud_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_progress_label.add_theme_font_size_override("font_size", 13)
+	hud_progress_label.add_theme_color_override("font_color", Color("#d9e6e8"))
+	stats_column.add_child(hud_progress_label)
 
 	interrogation_panel = PanelContainer.new()
 	interrogation_panel.anchor_left = 0.18
@@ -210,15 +290,49 @@ func _build_hud() -> void:
 	fight_hud_label.visible = false
 	root.add_child(fight_hud_label)
 
-	_add_action_button(root, "LOOK", 0.77, 0.74, func() -> void: player.call("toggle_camera_mode"))
-	_add_action_button(root, "RUN", 0.88, 0.74, func() -> void: player.call("set_sprinting", true), func() -> void: player.call("set_sprinting", false))
-	_add_action_button(root, "CROUCH", 0.77, 0.86, func() -> void: player.call("set_crouching", true), func() -> void: player.call("set_crouching", false))
-	_add_action_button(root, "USE", 0.88, 0.86, func() -> void: player.emit_signal("interact_requested"))
-	_add_action_button(root, "HIT", 0.66, 0.86, func() -> void: player.emit_signal("attack_requested"))
-	_add_action_button(root, "HEAVY", 0.66, 0.74, func() -> void: player.call("request_heavy_attack"))
-	_add_action_button(root, "DODGE", 0.55, 0.74, func() -> void: player.call("dodge"))
-	_add_action_button(root, "BLOCK", 0.55, 0.86, func() -> void: player.call("set_blocking", true), func() -> void: player.call("set_blocking", false))
-	fight_menu_button = _add_action_button(root, "FIGHT", 0.88, 0.2, _open_fight_menu)
+	touch_hud = Control.new()
+	touch_hud.name = "TouchHUD"
+	touch_hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	touch_hud.custom_minimum_size = Vector2(500, 220)
+	touch_hud.size = touch_hud.custom_minimum_size
+	root.add_child(touch_hud)
+	_add_action_button(touch_hud, "LOOK", 0.84, 0.18, func() -> void: player.call("toggle_camera_mode"))
+	_add_action_button(touch_hud, "RUN", 0.84, 0.69, func() -> void: player.call("set_sprinting", true), func() -> void: player.call("set_sprinting", false))
+	_add_action_button(touch_hud, "CROUCH", 0.68, 0.69, func() -> void: player.call("set_crouching", true), func() -> void: player.call("set_crouching", false))
+	_add_action_button(touch_hud, "USE", 0.68, 0.18, func() -> void: player.emit_signal("interact_requested"))
+	_add_action_button(touch_hud, "HIT", 0.52, 0.69, func() -> void: player.emit_signal("attack_requested"))
+	_add_action_button(touch_hud, "HEAVY", 0.52, 0.18, func() -> void: player.call("request_heavy_attack"))
+	_add_action_button(touch_hud, "DODGE", 0.36, 0.18, func() -> void: player.call("dodge"))
+	_add_action_button(touch_hud, "BLOCK", 0.36, 0.69, func() -> void: player.call("set_blocking", true), func() -> void: player.call("set_blocking", false))
+	_add_action_button(touch_hud, "MENU", 0.84, -0.31, _open_pause_menu)
+	fight_menu_button = _add_action_button(touch_hud, "FIGHT", 0.68, -0.31, _open_fight_menu)
+
+
+func _add_stat_bar(parent: Control, short_label: String, color: Color) -> ProgressBar:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	var stat_label := Label.new()
+	stat_label.text = short_label
+	stat_label.custom_minimum_size.x = 24
+	stat_label.add_theme_font_size_override("font_size", 12)
+	stat_label.add_theme_color_override("font_color", Color("#d9e6e8"))
+	row.add_child(stat_label)
+	var bar := ProgressBar.new()
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.custom_minimum_size.y = 12
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", _bar_style(Color("#18272d")))
+	bar.add_theme_stylebox_override("fill", _bar_style(color))
+	row.add_child(bar)
+	return bar
+
+
+func _bar_style(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(6)
+	return style
 
 
 func _add_action_button(
@@ -231,11 +345,22 @@ func _add_action_button(
 ) -> Button:
 	var button := Button.new()
 	button.text = label
-	button.anchor_left = left
-	button.anchor_right = left + 0.1
-	button.anchor_top = top
-	button.anchor_bottom = top + 0.11
-	button.add_theme_font_size_override("font_size", 19)
+	button.position = Vector2(parent.size.x * left, parent.size.y * top)
+	button.custom_minimum_size = Vector2(72, 54)
+	button.size = button.custom_minimum_size
+	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_color_override("font_color", Color("#e9f4f2"))
+	button.add_theme_color_override("font_hover_color", Color("#071713"))
+	var normal_style := StyleBoxFlat.new()
+	normal_style.bg_color = Color(0.035, 0.09, 0.11, 0.82)
+	normal_style.border_color = Color(0.3, 0.76, 0.67, 0.72)
+	normal_style.set_border_width_all(1)
+	normal_style.set_corner_radius_all(12)
+	button.add_theme_stylebox_override("normal", normal_style)
+	var pressed_style := StyleBoxFlat.new()
+	pressed_style.bg_color = Color("#74dfbd")
+	pressed_style.set_corner_radius_all(12)
+	button.add_theme_stylebox_override("pressed", pressed_style)
 	parent.add_child(button)
 	if on_up.is_valid():
 		button.button_down.connect(on_down)
@@ -248,6 +373,7 @@ func _add_action_button(
 func _open_fight_menu() -> void:
 	if is_interrogating or fight_mode:
 		return
+	audio_manager.call("play_sfx", &"menu_open")
 	for child in fight_options.get_children():
 		child.queue_free()
 	var opponent_configs: Dictionary = map_data.get("fightOpponents", {})
@@ -272,9 +398,10 @@ func _start_fight(opponent_id: String) -> void:
 	var opponent_configs: Dictionary = map_data.get("fightOpponents", {})
 	if not opponent_configs.has(opponent_id):
 		_close_fight_menu()
-		_show_message("That opponent is unavailable.", 2.0)
+		audio_manager.call("play_sfx", &"menu_cancel")
 		return
 	_close_fight_menu()
+	audio_manager.call("play_sfx", &"menu_confirm")
 	fight_mode = true
 	fight_menu_button.visible = false
 	player.set_physics_process(true)
@@ -302,6 +429,7 @@ func _start_fight(opponent_id: String) -> void:
 func _on_fight_opponent_attack(damage: int) -> void:
 	if not fight_mode:
 		return
+	audio_manager.call("play_sfx", &"hit")
 	player.call("receive_damage", damage)
 	_update_fight_hud()
 	if int(player.get("health")) <= 0:
@@ -312,7 +440,7 @@ func _on_fight_opponent_defeated(opponent_name: String) -> void:
 	_finish_fight(true, opponent_name)
 
 
-func _finish_fight(won: bool, opponent_name: String) -> void:
+func _finish_fight(won: bool, _opponent_name: String) -> void:
 	if not fight_mode:
 		return
 	fight_mode = false
@@ -329,10 +457,7 @@ func _finish_fight(won: bool, opponent_name: String) -> void:
 	var spawn: Dictionary = map_data.get("playerSpawn", {"x": -30.5, "z": 3.8})
 	player.global_position = Vector3(float(spawn.get("x", -30.5)), 1.0, float(spawn.get("z", 3.8)))
 	player.velocity = Vector3.ZERO
-	_show_message(
-		("%s defeated! You win." if won else "%s won the fight. Try again.") % opponent_name,
-		4.0
-	)
+	audio_manager.call("play_sfx", &"menu_confirm" if won else &"menu_cancel")
 
 
 func _update_fight_hud() -> void:
@@ -358,9 +483,8 @@ func _update_exploration() -> void:
 		var zone_name: String = zone["name"]
 		if not explored_zones.has(zone_name) and player_position.distance_to(zone["position"]) < 7.0:
 			explored_zones[zone_name] = true
-			_show_message("Discovered: " + zone_name, 2.5)
 			if explored_zones.size() == zone_targets.size():
-				_show_message("Every area explored! Find the exit.", 5.0)
+				audio_manager.call("play_sfx", &"menu_confirm")
 
 
 func _update_pickups() -> void:
@@ -376,15 +500,11 @@ func _collect_pickup(pickup: Node) -> void:
 	match str(definition.get("kind", "")):
 		"key":
 			keys_collected += 1
-			_show_message("Picked up a key.", 2.0)
 		"samosa":
 			samosas_collected += 1
-			_show_message("Picked up a samosa.", 2.0)
 		"tiffin":
 			tiffins_collected += 1
-			_show_message("Picked up a tiffin.", 2.0)
-		_:
-			_show_message("Picked up an item.", 2.0)
+	audio_manager.call("play_sfx", &"pickup")
 	pickup.queue_free()
 
 
@@ -400,40 +520,37 @@ func _on_interact_requested() -> void:
 				nearest = candidate
 				nearest_distance = distance
 	if nearest == null:
-		_show_message("Nothing nearby to use.", 1.5)
 		return
 	if nearest.is_in_group("native_door"):
 		nearest.visible = not nearest.visible
 		var collision := nearest.get_node_or_null("CollisionShape3D")
 		if collision is CollisionShape3D:
 			collision.set_deferred("disabled", not nearest.visible)
-		_show_message("Door " + ("opened." if nearest.visible else "closed."), 1.5)
+		audio_manager.call("play_sfx", &"interaction")
 		return
 	if nearest.is_in_group("native_locker"):
 		hidden_in_locker = not hidden_in_locker
 		player.set_meta("hidden_in_locker", hidden_in_locker)
 		player.call("set_hidden", hidden_in_locker)
-		_show_message("Hidden in locker." if hidden_in_locker else "Left the locker.", 2.0)
+		audio_manager.call("play_sfx", &"interaction")
 		return
 	if nearest.is_in_group("native_seat"):
 		if bool(player.get("is_sitting")):
 			player.call("stand_up")
-			_show_message("You stood up.", 1.5)
 		else:
 			var seat_definition: Dictionary = nearest.get_meta("native_def", {})
 			player.call("sit_at", nearest.global_position, float(seat_definition.get("faceYaw", 0.0)))
-			_show_message("You sat down. Move to stand up.", 2.0)
+		audio_manager.call("play_sfx", &"interaction")
 		return
 	if nearest.has_method("interact"):
 		nearest.call("interact", player)
-		_show_message("Used " + str(nearest.get_meta("native_def", {}).get("label", "object")) + ".", 2.0)
+		audio_manager.call("play_sfx", &"interaction")
 	elif nearest.is_in_group("native_pickup"):
 		_collect_pickup(nearest)
-	else:
-		_show_message("This item is not available yet.", 2.0)
 
 
 func _on_attack_requested() -> void:
+	audio_manager.call("play_sfx", &"attack")
 	if fight_mode and is_instance_valid(fight_opponent):
 		fight_opponent.call("take_damage", 12)
 		_update_fight_hud()
@@ -442,6 +559,7 @@ func _on_attack_requested() -> void:
 
 
 func _on_heavy_attack_requested() -> void:
+	audio_manager.call("play_sfx", &"heavy_attack")
 	if fight_mode and is_instance_valid(fight_opponent):
 		fight_opponent.call("take_damage", 24)
 		_update_fight_hud()
@@ -460,12 +578,12 @@ func _damage_nearest_teacher(damage: int) -> void:
 			nearest = teacher
 			nearest_distance = distance
 	if nearest == null:
-		_show_message("Move closer to a teacher to attack.", 1.5)
+		return
 	elif nearest.has_method("take_damage"):
 		nearest.call("take_damage", damage)
-		_show_message("You hit " + str(nearest.get("teacher_name")) + ".", 1.5)
+		audio_manager.call("play_sfx", &"hit")
 	else:
-		_show_message("No fight target nearby.", 1.5)
+		return
 
 
 func _on_teacher_caught(teacher_name: String) -> void:
@@ -477,10 +595,11 @@ func _on_teacher_caught(teacher_name: String) -> void:
 			interrogation = candidate
 			break
 	if interrogation.is_empty():
-		_show_message(teacher_name + " caught you!", 4.0)
+		audio_manager.call("play_sfx", &"hit")
 		return
 
 	is_interrogating = true
+	audio_manager.call("play_sfx", &"menu_open")
 	player.set_physics_process(false)
 	for teacher in get_tree().get_nodes_in_group("native_teacher"):
 		teacher.set_physics_process(false)
@@ -498,10 +617,10 @@ func _on_teacher_caught(teacher_name: String) -> void:
 
 func _answer_excuse(option: Dictionary) -> void:
 	if bool(option.get("isValid", false)):
-		_show_message(str(option.get("reply", "Return to class.")), 3.0)
+		audio_manager.call("play_sfx", &"menu_confirm")
 	else:
 		strikes += 1
-		_show_message(str(option.get("reply", "That excuse did not work.")), 3.0)
+		audio_manager.call("play_sfx", &"menu_cancel")
 		var spawn: Dictionary = map_data.get("playerSpawn", {"x": -30.5, "z": 3.8})
 		player.global_position = Vector3(float(spawn.get("x", -30.5)), 1.0, float(spawn.get("z", 3.8)))
 		player.velocity = Vector3.ZERO
@@ -524,9 +643,3 @@ func _answer_excuse(option: Dictionary) -> void:
 	player.set_physics_process(true)
 	for teacher in get_tree().get_nodes_in_group("native_teacher"):
 		teacher.set_physics_process(true)
-
-
-func _show_message(message: String, duration: float) -> void:
-	if message_label != null:
-		message_label.text = message
-	last_message_time = duration

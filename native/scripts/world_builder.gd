@@ -4,29 +4,50 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 	if parent == null or data.is_empty():
 		return
 
+	var grass_material := _make_material(Color("#d9e3c8"), "grass.svg", 0.34)
+	var paving_material := _make_material(Color("#f0ece0"), "paving.svg", 0.72)
+	var plaster_material := _make_material(Color("#f3e5c9"), "plaster.svg", 0.55)
+	var wood_material := _make_material(Color("#e8c99e"), "wood.svg", 0.6)
+	var glass_material := _make_material(Color("#b8d5d8"), "glass.svg", 0.5, 0.2, 0.12)
+	glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_material.albedo_color.a = 0.58
 	var materials := {
-		"grass": _make_material(Color("#668653")),
-		"campus": _make_material(Color("#c8c4ad")),
-		"school": _make_material(Color("#b9b3a3")),
-		"wall": _make_material(Color("#d9c9a5")),
-		"fence": _make_material(Color("#8b9690")),
-		"desk": _make_material(Color("#b78a55")),
-		"glass": _make_material(Color("#89b6c5")),
-		"pillar": _make_material(Color("#c8b899")),
-		"wood": _make_material(Color("#865438")),
-		"gate": _make_material(Color("#687b60")),
-		"locker": _make_material(Color("#527b8a")),
-		"pickup": _make_material(Color("#ffd447")),
-		"arena_red": _make_material(Color("#c94b4b")),
-		"arena_blue": _make_material(Color("#4b79c9")),
+		"grass": grass_material,
+		"campus": paving_material,
+		"school": _make_material(Color("#d3d0c4"), "paving.svg", 0.48),
+		"wall": plaster_material,
+		"fence": _make_material(Color("#a6b2ad"), "metal.svg", 0.5, 0.68, 0.18),
+		"desk": wood_material,
+		"glass": glass_material,
+		"pillar": _make_material(Color("#f0dfbd"), "plaster.svg", 0.5),
+		"wood": _make_material(Color("#bd895e"), "wood.svg", 0.52),
+		"gate": _make_material(Color("#a9b99b"), "metal.svg", 0.5, 0.72, 0.08),
+		"locker": _make_material(Color("#a8c1c8"), "metal.svg", 0.8, 0.34, 0.48),
+		"pickup": _make_material(Color("#ffd764"), "pickup.svg", 0.8, 0.3, 0.18),
+		"arena_red": _make_material(Color("#c94b4b"), "metal.svg", 0.5, 0.55, 0.22),
+		"arena_blue": _make_material(Color("#4b79c9"), "metal.svg", 0.5, 0.55, 0.22),
 	}
 
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("#8fb7d8")
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#d8e0e8")
-	environment.ambient_light_energy = 0.8
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("#477eae")
+	sky_material.sky_horizon_color = Color("#c5d7df")
+	sky_material.ground_bottom_color = Color("#66705f")
+	sky_material.ground_horizon_color = Color("#a8b2a0")
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_color = Color("#dbe5e8")
+	environment.ambient_light_energy = 0.72
+	environment.ambient_light_sky_contribution = 0.8
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.fog_enabled = true
+	environment.fog_light_color = Color("#c4d6dc")
+	environment.fog_light_energy = 0.8
+	environment.fog_density = 0.006
+	environment.fog_sky_affect = 0.25
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	parent.add_child(world_environment)
@@ -34,8 +55,11 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 	var sunlight := DirectionalLight3D.new()
 	sunlight.rotation_degrees = Vector3(-52.0, -34.0, 0.0)
 	sunlight.light_color = Color("#fff2d9")
-	sunlight.light_energy = 1.35
-	sunlight.shadow_enabled = false
+	sunlight.light_energy = 1.15
+	sunlight.shadow_enabled = true
+	sunlight.shadow_blur = 1.35
+	sunlight.shadow_bias = 0.045
+	sunlight.shadow_normal_bias = 1.0
 	parent.add_child(sunlight)
 
 	var half := maxf(float(data.get("worldHalf", 46.0)), 1.0)
@@ -191,10 +215,24 @@ static func build(parent: Node3D, data: Dictionary) -> void:
 	_add_seated_students(parent, data.get("seats", []))
 
 
-static func _make_material(color: Color) -> StandardMaterial3D:
+static func _make_material(
+	color: Color,
+	texture_name: String = "",
+	texture_scale: float = 0.5,
+	roughness: float = 0.9,
+	metallic: float = 0.0
+) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.roughness = 0.9
+	material.roughness = roughness
+	material.metallic = metallic
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	material.texture_repeat = true
+	material.uv1_scale = Vector3(texture_scale, texture_scale, texture_scale)
+	if not texture_name.is_empty():
+		var texture_path := "res://assets/textures/%s" % texture_name
+		if ResourceLoader.exists(texture_path):
+			material.albedo_texture = load(texture_path) as Texture2D
 	return material
 
 
@@ -208,21 +246,72 @@ static func _add_seated_students(parent: Node3D, seats: Array) -> void:
 		var avatar_name: String = avatar_names[avatar_index]
 		var avatar_path := "res://assets/people/%s.glb" % avatar_name
 		if not ResourceLoader.exists(avatar_path):
-			continue
+			push_error("Classmate character model not found: %s" % avatar_path)
+			return
 		var packed_avatar := load(avatar_path) as PackedScene
 		if packed_avatar == null:
-			continue
+			push_error("Classmate character model is not a PackedScene: %s" % avatar_path)
+			return
 		var avatar := packed_avatar.instantiate()
 		if not avatar is Node3D:
 			avatar.queue_free()
-			continue
-		avatar.name = "Classmate_%02d" % seat_index
-		avatar.position = Vector3(float(seat.get("x", 0.0)), 0.0, float(seat.get("z", 0.0)))
-		avatar.rotation.y = float(seat.get("faceYaw", 0.0))
-		avatar.scale = Vector3.ONE * 0.85
-		avatar.add_to_group("native_student")
-		parent.add_child(avatar)
+			push_error("Classmate character model root is not Node3D: %s" % avatar_path)
+			return
+		var classmate := Node3D.new()
+		classmate.name = "Classmate_%02d" % seat_index
+		classmate.position = Vector3(float(seat.get("x", 0.0)), 0.0, float(seat.get("z", 0.0)))
+		classmate.rotation.y = float(seat.get("faceYaw", 0.0))
+		classmate.add_to_group("native_student")
+		parent.add_child(classmate)
+		var visual := Node3D.new()
+		visual.name = "CharacterModel"
+		classmate.add_child(visual)
+		visual.add_child(avatar)
+		if not _fit_avatar(visual, 1.65):
+			push_error("Classmate character model has no usable 3D mesh: %s" % avatar_path)
+			classmate.queue_free()
+			return
 		_play_sitting_animation(avatar)
+
+
+static func _fit_avatar(visual: Node3D, target_height: float) -> bool:
+	var mesh_instances := visual.find_children("*", "MeshInstance3D", true, false)
+	if mesh_instances.is_empty():
+		return false
+	var bounds := AABB()
+	var has_bounds := false
+	for skeleton_node in visual.find_children("*", "Skeleton3D", true, false):
+		var skeleton := skeleton_node as Skeleton3D
+		var to_visual := visual.global_transform.affine_inverse() * skeleton.global_transform
+		for bone_index in range(skeleton.get_bone_count()):
+			var point := to_visual * skeleton.get_bone_global_pose(bone_index).origin
+			if has_bounds:
+				bounds = bounds.expand(point)
+			else:
+				bounds = AABB(point, Vector3.ZERO)
+				has_bounds = true
+	if not has_bounds:
+		for mesh_node in mesh_instances:
+			var mesh_instance := mesh_node as MeshInstance3D
+			if mesh_instance.mesh == null:
+				continue
+			var mesh_bounds := mesh_instance.get_aabb()
+			var to_visual := visual.global_transform.affine_inverse() * mesh_instance.global_transform
+			for x in [mesh_bounds.position.x, mesh_bounds.end.x]:
+				for y in [mesh_bounds.position.y, mesh_bounds.end.y]:
+					for z in [mesh_bounds.position.z, mesh_bounds.end.z]:
+						var point := to_visual * Vector3(x, y, z)
+						if has_bounds:
+							bounds = bounds.expand(point)
+						else:
+							bounds = AABB(point, Vector3.ZERO)
+							has_bounds = true
+	if not has_bounds or bounds.size.y <= 0.1:
+		return false
+	var fit_scale := target_height / bounds.size.y
+	visual.scale = Vector3.ONE * fit_scale
+	visual.position.y = -bounds.position.y * fit_scale
+	return true
 
 
 static func _play_sitting_animation(root: Node) -> void:
@@ -323,6 +412,15 @@ static func _boxes_mesh(boxes: Array) -> ArrayMesh:
 			var corners: Array = face_corners[face_index]
 			for corner_index in triangle_order:
 				surface.set_normal(face_normals[face_index])
-				surface.add_vertex(center + corners[corner_index] * size * 0.5)
+				var corner: Vector3 = corners[corner_index]
+				var uv := Vector2.ZERO
+				if face_index < 2:
+					uv = Vector2(corner.x * size.x, corner.y * size.y) * 0.5
+				elif face_index < 4:
+					uv = Vector2(corner.z * size.z, corner.y * size.y) * 0.5
+				else:
+					uv = Vector2(corner.x * size.x, corner.z * size.z) * 0.5
+				surface.set_uv(uv)
+				surface.add_vertex(center + corner * size * 0.5)
 	var mesh := surface.commit()
 	return mesh

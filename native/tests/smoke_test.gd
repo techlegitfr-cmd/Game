@@ -16,6 +16,46 @@ func _run() -> void:
 	root.add_child(game)
 	await process_frame
 
+	var settings_menu: CanvasLayer = game.get("settings_menu")
+	if settings_menu == null or not settings_menu.visible:
+		push_error("The native main menu did not open.")
+		quit(1)
+		return
+	var original_settings: Dictionary = settings_menu.call("get_settings")
+	settings_menu.call(
+		"set_settings",
+		{
+			"look_sensitivity": 1.5,
+			"hud_visible": false,
+			"touch_enabled": false,
+		}
+	)
+	var player: Node = game.get_node("Player")
+	if not is_equal_approx(float(player.get("look_sensitivity")), 0.0045):
+		push_error("Look sensitivity settings were not applied to the player.")
+		quit(1)
+		return
+	if bool(game.get("hud_root").visible):
+		push_error("The HUD visibility setting was not applied.")
+		quit(1)
+		return
+	settings_menu.call("set_settings", original_settings)
+	settings_menu.call("_on_start_pressed")
+	if not bool(game.get("game_running")) or bool(settings_menu.get("_root").visible):
+		push_error("The main menu did not start native gameplay.")
+		quit(1)
+		return
+	if game.get("audio_manager") == null:
+		push_error("The native audio manager was not initialized.")
+		quit(1)
+		return
+	var world_floor := game.get_node("WorldFloor/Visual") as MeshInstance3D
+	var floor_material := world_floor.material_override as StandardMaterial3D
+	if floor_material == null or floor_material.albedo_texture == null:
+		push_error("The native school ground did not load its surface texture.")
+		quit(1)
+		return
+
 	var expectations := {
 		"native_teacher": 7,
 		"native_student": 9,
@@ -29,27 +69,50 @@ func _run() -> void:
 			quit(1)
 			return
 
-	var player: Node = game.get_node("Player")
 	var animation_players := player.find_children("*", "AnimationPlayer", true, false)
 	if animation_players.is_empty():
 		push_error("Player avatar animations were not imported.")
 		quit(1)
 		return
+	var avatar: Node3D = player.get("_avatar")
+	if avatar == null or avatar.find_children("*", "MeshInstance3D", true, false).is_empty():
+		push_error("Player avatar did not load a fitted character mesh.")
+		quit(1)
+		return
+	var player_fit := _fitted_avatar_metrics(avatar)
+	if absf(player_fit.x - 1.8) > 0.05 or absf(player_fit.y) > 0.03:
+		push_error("Player avatar did not fit the expected height and floor alignment: %s" % player_fit)
+		quit(1)
+		return
 	for required_animation in ["idle", "walk", "run", "sit"]:
-		var found := false
-		for animation_player in animation_players:
-			for animation_name in animation_player.get_animation_list():
-				if str(animation_name).to_lower().contains(required_animation):
-					found = true
-					break
-			if found:
-				break
-		if not found:
+		if str(player.call("_find_animation", required_animation)).is_empty():
 			push_error("Player avatar is missing the %s animation." % required_animation)
+			quit(1)
+			return
+	for animation_case in [
+		[0.0, false, false, "idle"],
+		[1.0, false, false, "walk"],
+		[3.0, true, false, "run"],
+		[0.0, false, true, "sit"],
+	]:
+		player.call(
+			"_update_avatar_animation",
+			animation_case[0],
+			animation_case[1],
+			animation_case[2]
+		)
+		if str(player.get("_current_animation")) != str(player.call("_find_animation", animation_case[3])):
+			push_error("Player avatar selected the wrong %s animation." % animation_case[3])
 			quit(1)
 			return
 
 	var seat: Node3D = get_nodes_in_group("native_seat")[0]
+	var classmate: Node3D = get_nodes_in_group("native_student")[0]
+	var classmate_fit := _fitted_avatar_metrics(classmate.get_node("CharacterModel"))
+	if absf(classmate_fit.x - 1.65) > 0.05 or absf(classmate_fit.y) > 0.03:
+		push_error("Classmate avatar did not fit the expected height and floor alignment: %s" % classmate_fit)
+		quit(1)
+		return
 	player.call("sit_at", seat.global_position, 0.0)
 	if not bool(player.get("is_sitting")):
 		push_error("Player could not sit on a classroom seat.")
@@ -58,6 +121,15 @@ func _run() -> void:
 	player.call("stand_up")
 
 	var teacher: Node = get_nodes_in_group("native_teacher")[0]
+	if teacher.find_children("*", "AnimationPlayer", true, false).is_empty():
+		push_error("Teacher character model animations were not loaded.")
+		quit(1)
+		return
+	var teacher_fit := _fitted_avatar_metrics(teacher.get_node("TeacherVisual/CharacterModel"))
+	if absf(teacher_fit.x - 1.8) > 0.05 or absf(teacher_fit.y) > 0.03:
+		push_error("Teacher avatar did not fit the expected height and floor alignment: %s" % teacher_fit)
+		quit(1)
+		return
 	var original_health := int(teacher.get("health"))
 	teacher.call("take_damage", 10)
 	if int(teacher.get("health")) != original_health - 10:
@@ -89,6 +161,19 @@ func _run() -> void:
 			quit(1)
 			return
 		var opponent: Node = game.get("fight_opponent")
+		if opponent.find_children("*", "AnimationPlayer", true, false).is_empty():
+			push_error("Fight character model animations were not loaded for %s." % opponent_id)
+			quit(1)
+			return
+		if not opponent.find_children("*", "Label3D", true, false).is_empty():
+			push_error("Fight opponents must not display floating caption text.")
+			quit(1)
+			return
+		var opponent_fit := _fitted_avatar_metrics(opponent.get_node("OpponentVisual/CharacterModel"))
+		if absf(opponent_fit.x - 1.8) > 0.05 or absf(opponent_fit.y) > 0.03:
+			push_error("Fight avatar did not fit the expected height and floor alignment: %s" % opponent_fit)
+			quit(1)
+			return
 		var config: Dictionary = map_data["fightOpponents"][opponent_id]
 		if int(opponent.get("max_health")) != int(config.get("maxHp")):
 			push_error("Native opponent stats did not load for %s." % opponent_id)
@@ -137,5 +222,26 @@ func _run() -> void:
 		quit(1)
 		return
 
+	game.get("audio_manager").call("stop_all")
+	game.queue_free()
+	await process_frame
+	await process_frame
+	await create_timer(0.25).timeout
 	print("Native game smoke test passed: world, player, teachers, classmates, seats, and pickups loaded.")
 	quit()
+
+
+func _fitted_avatar_metrics(visual: Node3D) -> Vector2:
+	var lowest := INF
+	var highest := -INF
+	var to_visual := visual.global_transform.affine_inverse()
+	for skeleton_node in visual.find_children("*", "Skeleton3D", true, false):
+		var skeleton := skeleton_node as Skeleton3D
+		var skeleton_to_visual := to_visual * skeleton.global_transform
+		for bone_index in range(skeleton.get_bone_count()):
+			var y := (skeleton_to_visual * skeleton.get_bone_global_pose(bone_index)).origin.y
+			lowest = minf(lowest, y)
+			highest = maxf(highest, y)
+	if lowest == INF or highest == -INF:
+		return Vector2(-1.0, -1.0)
+	return Vector2((highest - lowest) * visual.scale.y, visual.position.y + lowest * visual.scale.y)

@@ -112,7 +112,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_update_collider(crouching)
-	_update_avatar_animation(direction.length_squared(), sprinting, crouching)
+	_update_avatar_animation(Vector2(velocity.x, velocity.z).length(), can_sprint, crouching)
 
 
 func set_move_axis(axis: Vector2) -> void:
@@ -243,18 +243,98 @@ func _add_key_action(action: StringName, keycode: Key) -> void:
 
 func _load_avatar() -> void:
 	if not ResourceLoader.exists(avatar_scene_path):
-		push_warning("Player avatar scene not found: %s" % avatar_scene_path)
+		push_error("Player avatar scene not found: %s" % avatar_scene_path)
 		return
 	var packed_avatar := load(avatar_scene_path) as PackedScene
 	if packed_avatar == null:
-		push_warning("Player avatar is not a PackedScene: %s" % avatar_scene_path)
+		push_error("Player avatar is not a PackedScene: %s" % avatar_scene_path)
 		return
 	var instance := packed_avatar.instantiate()
-	$AvatarAnchor.add_child(instance)
-	_avatar = instance as Node3D
+	if not instance is Node3D:
+		instance.queue_free()
+		push_error("Player avatar scene root is not Node3D: %s" % avatar_scene_path)
+		return
+
+	var model := instance as Node3D
+	var visual := Node3D.new()
+	visual.name = "CharacterModel"
+	$AvatarAnchor.add_child(visual)
+	visual.add_child(model)
+	if not _fit_avatar(visual, 1.8):
+		visual.queue_free()
+		push_error("Player avatar has no usable 3D mesh: %s" % avatar_scene_path)
+		return
+	_avatar = visual
 	var players := instance.find_children("*", "AnimationPlayer", true, false)
 	if not players.is_empty():
 		_animation_player = players[0] as AnimationPlayer
+		_prepare_avatar_animations(model)
+	else:
+		push_error("Player avatar has no AnimationPlayer: %s" % avatar_scene_path)
+
+
+func _fit_avatar(visual: Node3D, target_height: float) -> bool:
+	var mesh_instances := visual.find_children("*", "MeshInstance3D", true, false)
+	if mesh_instances.is_empty():
+		return false
+	var bounds := AABB()
+	var has_bounds := false
+	var skeletons := visual.find_children("*", "Skeleton3D", true, false)
+	for child in skeletons:
+		var skeleton := child as Skeleton3D
+		var to_visual := visual.global_transform.affine_inverse() * skeleton.global_transform
+		for bone_index in range(skeleton.get_bone_count()):
+			var point := to_visual * skeleton.get_bone_global_pose(bone_index).origin
+			if not has_bounds:
+				bounds = AABB(point, Vector3.ZERO)
+				has_bounds = true
+			else:
+				bounds = bounds.expand(point)
+	if not has_bounds:
+		for child in mesh_instances:
+			var mesh_instance := child as MeshInstance3D
+			if mesh_instance.mesh == null:
+				continue
+			var mesh_bounds := mesh_instance.get_aabb()
+			var to_visual := visual.global_transform.affine_inverse() * mesh_instance.global_transform
+			for x in [mesh_bounds.position.x, mesh_bounds.end.x]:
+				for y in [mesh_bounds.position.y, mesh_bounds.end.y]:
+					for z in [mesh_bounds.position.z, mesh_bounds.end.z]:
+						var point := to_visual * Vector3(x, y, z)
+						if not has_bounds:
+							bounds = AABB(point, Vector3.ZERO)
+							has_bounds = true
+						else:
+							bounds = bounds.expand(point)
+	if not has_bounds or bounds.size.y <= 0.1:
+		return false
+
+	var fit_scale := target_height / bounds.size.y
+	visual.scale = Vector3.ONE * fit_scale
+	visual.position.y = -bounds.position.y * fit_scale
+	return true
+
+
+func _prepare_avatar_animations(model: Node3D) -> void:
+	var animation_root := _animation_player.get_node_or_null(_animation_player.root_node)
+	for animation_name in _animation_player.get_animation_list():
+		var animation := _animation_player.get_animation(animation_name)
+		for track_index in range(animation.get_track_count()):
+			if animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D:
+				continue
+			var track_path := animation.track_get_path(track_index)
+			var target: Node
+			if animation_root != null:
+				target = animation_root.get_node_or_null(
+					NodePath(track_path.get_concatenated_names())
+				)
+			if target != model:
+				continue
+			for key_index in range(animation.track_get_key_count(track_index)):
+				var position: Vector3 = animation.track_get_key_value(track_index, key_index)
+				position.x = 0.0
+				position.z = 0.0
+				animation.track_set_key_value(track_index, key_index, position)
 
 
 func _update_camera_mode() -> void:
@@ -276,31 +356,37 @@ func _update_collider(crouching: bool) -> void:
 
 
 func _update_avatar_animation(
-	moving_amount: float, sprinting: bool, crouching: bool
+	moving_speed: float, sprinting: bool, crouching: bool
 ) -> void:
 	if _animation_player == null:
 		return
 	var wanted := "idle"
-	if moving_amount > 0.01:
+	if moving_speed > 0.08:
 		wanted = "run" if sprinting and not crouching else "walk"
 	elif crouching:
 		wanted = "sit"
 	var animation_name := _find_animation(wanted)
-	if animation_name.is_empty() and wanted == "sit":
-		animation_name = _find_animation("idle")
-	if not animation_name.is_empty() and animation_name != _current_animation:
+	if animation_name.is_empty():
+		push_error("Player avatar is missing the required '%s' animation." % wanted)
+		return
+	if animation_name != _current_animation:
 		_current_animation = animation_name
-		_animation_player.get_animation(animation_name).loop_mode = Animation.LOOP_LINEAR
-		_animation_player.play(animation_name)
+		var animation := _animation_player.get_animation(animation_name)
+		animation.loop_mode = (
+			Animation.LOOP_PINGPONG if wanted in ["idle", "sit"] else Animation.LOOP_LINEAR
+		)
+		_animation_player.play(animation_name, 0.18)
 
 
 func _find_animation(wanted: String) -> String:
+	var candidates: Array[String] = []
 	for animation_name in _animation_player.get_animation_list():
 		var normalized := animation_name.to_lower().replace(" ", "_")
-		if (
-			normalized == wanted
-			or normalized.ends_with("/" + wanted)
-			or normalized.contains(wanted)
-		):
+		var short_name := normalized.get_slice("/", normalized.get_slice_count("/") - 1)
+		if short_name == wanted:
 			return animation_name
+		if short_name.split("_").has(wanted):
+			candidates.append(animation_name)
+	if not candidates.is_empty():
+		return candidates[0]
 	return ""
