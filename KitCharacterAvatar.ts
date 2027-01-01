@@ -26,7 +26,7 @@ const templates = new Map<KitAvatarId, Promise<GLTF>>();
 function loadTemplate(id: KitAvatarId): Promise<GLTF> {
   let template = templates.get(id);
   if (!template) {
-    template = loader.loadAsync(avatarAssets[id]).then((gltf) => {
+    template = Promise.resolve().then(() => loader.loadAsync(avatarAssets[id])).then((gltf) => {
       gltf.animations = gltf.animations.map((source) => {
         const clip = source.clone();
         if (clip.name === 'idle' || clip.name === 'sit') {
@@ -44,9 +44,15 @@ function loadTemplate(id: KitAvatarId): Promise<GLTF> {
       return gltf;
     });
     templates.set(id, template);
-    void template.catch(() => templates.delete(id));
+    void template.catch(() => {
+      if (templates.get(id) === template) templates.delete(id);
+    });
   }
   return template;
+}
+
+function preloadTemplates(ids: readonly KitAvatarId[] = Object.keys(avatarAssets) as KitAvatarId[]): Promise<void> {
+  return Promise.all([...new Set(ids)].map(loadTemplate)).then(() => undefined);
 }
 
 export class KitCharacterAvatar {
@@ -84,6 +90,14 @@ export class KitCharacterAvatar {
   static async load(id: KitAvatarId, castShadows: boolean, scale = 1): Promise<KitCharacterAvatar> {
     const gltf = await loadTemplate(id);
     return new KitCharacterAvatar(clone(gltf.scene) as THREE.Group, gltf.animations, castShadows, scale);
+  }
+
+  static preload(ids?: readonly KitAvatarId[]): Promise<void> {
+    return preloadTemplates(ids);
+  }
+
+  static preloadAll(): Promise<void> {
+    return preloadTemplates();
   }
 
   setMotion(motion: KitAvatarMotion, timeScale: number): void {

@@ -210,6 +210,7 @@ export default function App() {
 
   const [stage, setStage] = useState<AppStage>('intro');
   const [loadingBackdrop, setLoadingBackdrop] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState<LoadProgress>({
     percent: 0,
     stage: 'Preparing Campus',
@@ -458,6 +459,7 @@ export default function App() {
     setMenuPanel('none');
 
     const runId = ++loadAbortRef.current;
+    setLoadError(null);
     previewAudioRef.current?.unlock();
 
     // Capture last crisp 3D cinematic frame before unmounting intro WebGL context so only 1 WebGL context runs at a time
@@ -501,10 +503,23 @@ export default function App() {
     );
     engineRef.current = engine;
 
-    const ok = await engine.initAsync((progress) => {
+    let ok: boolean;
+    try {
+      ok = await engine.initAsync((progress) => {
+        if (loadAbortRef.current !== runId) return;
+        setLoadProgress(progress);
+      });
+    } catch (error: unknown) {
       if (loadAbortRef.current !== runId) return;
-      setLoadProgress(progress);
-    });
+      console.error('Unable to prepare the bundled game characters.', error);
+      setLoadError(error instanceof Error ? error.message : String(error));
+      setLoadProgress({
+        percent: 0,
+        stage: 'Character assets unavailable',
+        detail: 'The bundled 3D Kit models could not be loaded.',
+      });
+      return;
+    }
 
     if (!ok || loadAbortRef.current !== runId) return;
 
@@ -1141,7 +1156,9 @@ export default function App() {
 
             <div className="mt-6 flex items-end justify-between gap-4">
               <div>
-                <div className="text-sm font-bold text-white">{loadProgress.stage}</div>
+                <div className={`text-sm font-bold ${loadError ? 'text-rose-300' : 'text-white'}`}>
+                  {loadProgress.stage}
+                </div>
                 <div className="mt-0.5 text-xs text-slate-300">{loadProgress.detail}</div>
               </div>
               <div className="font-mono-num text-2xl font-extrabold text-[#fde047]">
@@ -1163,6 +1180,18 @@ export default function App() {
                 {loadProgress.percent >= 100 ? 'Launching...' : 'Building 3D World'}
               </span>
             </div>
+            {loadError && (
+              <>
+                <div className="mt-3 break-words text-xs text-rose-200">{loadError}</div>
+                <button
+                  type="button"
+                  onClick={handleBackToIntro}
+                  className="mt-4 w-full cursor-pointer rounded bg-rose-500/90 px-4 py-2 text-sm font-bold text-white hover:bg-rose-400"
+                >
+                  Return to menu
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -2,7 +2,7 @@
 
 Hus Hus Hus is a standalone Android 3D game. The APK bundles the Three.js game and its assets locally in a Capacitor Android WebView; it does not depend on a hosted website or a network connection to play. The school layout, 3D Game Kit characters, teacher patrols, classroom doors, exploration, and fight mode are part of the bundled game.
 
-The Android launcher icon is generated from [`icon101.png`](./icon101.png). The app launches in landscape and hides Android system UI for an immersive game view.
+The Android launcher uses [`icon101.png`](./icon101.png) for its regular, round, and adaptive icons at every supported screen density. The app launches in landscape and hides Android system UI for an immersive game view.
 
 ## Build an Android APK with GitHub Actions
 
