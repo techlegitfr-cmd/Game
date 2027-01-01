@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import test from 'node:test';
 import { INTERACTIVE_DOORS, MAP_WALLS } from '../map';
-import { createSingleLeafDoorModel } from '../models';
+import { createInteractiveDoorModel, createSingleLeafDoorModel } from '../models';
 
 const classroomWalls = [
   { id: '10a', x: -25, minZ: -14, maxZ: -3, inwardX: -1, doorZs: [-11.25, -5.75] },
@@ -84,6 +84,30 @@ test('classroom door wood uses the shared albedo, normal, and roughness textures
 
   assert.ok(materials.length >= 2, 'door body and inset panels should have textured materials');
   for (const material of materials.slice(0, 3)) {
+    assert.equal(material.map, woodTextures.woodDesk);
+    assert.equal(material.normalMap, woodTextures.woodDeskNormal);
+    assert.equal(material.roughnessMap, woodTextures.woodDeskRough);
+  }
+});
+
+test('double-leaf wood doors use the shared wood PBR textures', () => {
+  const woodTextures = {
+    woodDesk: new THREE.CanvasTexture(null!),
+    woodDeskNormal: new THREE.CanvasTexture(null!),
+    woodDeskRough: new THREE.CanvasTexture(null!),
+  };
+  const door = createInteractiveDoorModel(3, 3.4, 'wood', woodTextures);
+  const materials: THREE.MeshStandardMaterial[] = [];
+  door.root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const list = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of list) {
+      if (material instanceof THREE.MeshStandardMaterial && material.map) materials.push(material);
+    }
+  });
+
+  assert.ok(materials.length > 0, 'double-leaf door should contain textured wood meshes');
+  for (const material of materials) {
     assert.equal(material.map, woodTextures.woodDesk);
     assert.equal(material.normalMap, woodTextures.woodDeskNormal);
     assert.equal(material.roughnessMap, woodTextures.woodDeskRough);

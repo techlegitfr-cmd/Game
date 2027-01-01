@@ -32,6 +32,14 @@ import { AsciiCinematicIntro, AsciiCinematicIntroHandle } from './AsciiCinematic
 import { Minimap } from './Minimap';
 import { MemeAudioEngine } from './audio';
 import { BunkpurGameEngine, LoadProgress } from './engine';
+import {
+  clampHudOffset,
+  DEFAULT_HUD_LAYOUT,
+  HudControlGroup,
+  HudLayout,
+  HudOffset,
+  parseHudLayout,
+} from './hud-layout';
 import { FIGHT_OPPONENTS } from './map';
 import {
   CharacterGender,
@@ -52,6 +60,7 @@ const STORAGE_GENDER = 'bunkpur_player_gender_v1';
 const STORAGE_MOVE_SENSITIVITY = 'bunkpur_move_sensitivity_v1';
 const STORAGE_LOOK_SENSITIVITY = 'bunkpur_look_sensitivity_v1';
 const STORAGE_GYRO_ENABLED = 'bunkpur_gyro_enabled_v1';
+const STORAGE_HUD_LAYOUT = 'bunkpur_hud_layout_v1';
 const MAX_JOY_RADIUS = 36;
 
 export function getJoystickInput(
@@ -260,6 +269,14 @@ export default function App() {
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [modalNameDraft, setModalNameDraft] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hudArrangeMode, setHudArrangeMode] = useState(false);
+  const [hudLayout, setHudLayout] = useState<HudLayout>(() => {
+    try {
+      return parseHudLayout(localStorage.getItem(STORAGE_HUD_LAYOUT));
+    } catch {
+      return DEFAULT_HUD_LAYOUT;
+    }
+  });
   const [menuPanel, setMenuPanel] = useState<'none' | 'fight' | 'character' | 'records'>('none');
   const [savedBest, setSavedBest] = useState<{ time: number | null; score: number }>({
     time: null,
@@ -267,6 +284,17 @@ export default function App() {
   });
   const introNameInputRef = useRef<HTMLInputElement | null>(null);
   const modalNameInputRef = useRef<HTMLInputElement | null>(null);
+  const hudDragRef = useRef<{
+    group: HudControlGroup;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origin: HudOffset;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  } | null>(null);
 
   // Virtual joystick touch tracking
   const joyRef = useRef<{ id: number | null; ox: number; oy: number }>({
@@ -407,14 +435,85 @@ export default function App() {
 
 
   const handleChangeQuality = (next: GraphicsQuality) => {
+    if (stage !== 'intro') return;
     setQuality(next);
     try {
       localStorage.setItem(STORAGE_QUALITY, next);
     } catch {
       // ignore storage errors
     }
-    engineRef.current?.setGraphicsQuality(next);
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_HUD_LAYOUT, JSON.stringify(hudLayout));
+    } catch {
+      // Keep the current arrangement in memory when browser storage is unavailable.
+    }
+  }, [hudLayout]);
+
+  const beginHudDrag = (group: HudControlGroup, event: React.PointerEvent<HTMLDivElement>) => {
+    if (!hudArrangeMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const origin = hudLayout[group];
+    hudDragRef.current = {
+      group,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin,
+      minX: origin.x + 8 - rect.left,
+      maxX: origin.x + window.innerWidth - 8 - rect.right,
+      minY: origin.y + 8 - rect.top,
+      maxY: origin.y + window.innerHeight - 8 - rect.bottom,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveHudGroup = (group: HudControlGroup, event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = hudDragRef.current;
+    if (!hudArrangeMode || !drag || drag.group !== group || drag.pointerId !== event.pointerId) return;
+    const clamped = clampHudOffset(
+      {
+        x: drag.origin.x + event.clientX - drag.startX,
+        y: drag.origin.y + event.clientY - drag.startY,
+      },
+      window.innerWidth,
+      window.innerHeight,
+    );
+    setHudLayout((current) => ({
+      ...current,
+      [group]: {
+        x: Math.max(drag.minX, Math.min(drag.maxX, clamped.x)),
+        y: Math.max(drag.minY, Math.min(drag.maxY, clamped.y)),
+      },
+    }));
+  };
+
+  const endHudDrag = (group: HudControlGroup, event: React.PointerEvent<HTMLDivElement>) => {
+    if (hudDragRef.current?.group !== group || hudDragRef.current.pointerId !== event.pointerId) return;
+    hudDragRef.current = null;
+  };
+
+  const getHudGroupProps = (group: HudControlGroup) => ({
+    style: { translate: `${hudLayout[group].x}px ${hudLayout[group].y}px` },
+    className: hudArrangeMode
+      ? 'cursor-grab touch-none ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none'
+      : '',
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => beginHudDrag(group, event),
+    onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => moveHudGroup(group, event),
+    onPointerUp: (event: React.PointerEvent<HTMLDivElement>) => endHudDrag(group, event),
+    onPointerCancel: (event: React.PointerEvent<HTMLDivElement>) => endHudDrag(group, event),
+    onLostPointerCapture: (event: React.PointerEvent<HTMLDivElement>) => endHudDrag(group, event),
+  });
+
+  const resetHudLayout = () => setHudLayout({
+    joystick: { ...DEFAULT_HUD_LAYOUT.joystick },
+    actions: { ...DEFAULT_HUD_LAYOUT.actions },
+    utilities: { ...DEFAULT_HUD_LAYOUT.utilities },
+  });
 
   const handleChangeSensitivity = (kind: 'move' | 'look', value: number) => {
     const next = Number.isFinite(value) ? Math.min(2, Math.max(0.5, value)) : 1;
@@ -692,6 +791,10 @@ export default function App() {
   };
 
   const handlePointerDownJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (hudArrangeMode) {
+      beginHudDrag('joystick', e);
+      return;
+    }
     if (joyRef.current.id !== null) return;
     const id = trackPointerId(joyRef.current.id, e.pointerId, 'start');
     if (id === null) return;
@@ -706,6 +809,10 @@ export default function App() {
   };
 
   const handlePointerMoveJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (hudArrangeMode) {
+      moveHudGroup('joystick', e);
+      return;
+    }
     if (trackPointerId(joyRef.current.id, e.pointerId, 'move') !== e.pointerId) return;
     const input = getJoystickInput(
       joyRef.current.ox,
@@ -719,6 +826,10 @@ export default function App() {
   };
 
   const handlePointerEndJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (hudArrangeMode) {
+      endHudDrag('joystick', e);
+      return;
+    }
     const id = trackPointerId(joyRef.current.id, e.pointerId, 'end');
     if (id === joyRef.current.id) return;
     joyRef.current.id = id;
@@ -1195,7 +1306,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenSettings}
-                  aria-label="Graphics Settings"
+                  aria-label="Settings"
                   title="Settings"
                   className="cursor-pointer transition-colors hover:text-white"
                 >
@@ -1435,29 +1546,12 @@ export default function App() {
           {isMobile && hud.fight.result === 'fighting' && (
             <>
               {/* Compact top-center utility icons below timer */}
-              <div className="pointer-events-auto absolute top-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2">
-                <button
-                  onClick={() => {
-                    setSelectedMode('escape');
-                    engineRef.current?.setMode('escape');
-                  }}
-                  aria-label="Explore Mode"
-                  title="Switch to Explore Mode"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#d91e2a]/60 bg-[#121923]/88 text-rose-200 active:scale-95"
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={() => engineRef.current?.toggleMute()}
-                  aria-label="Toggle Sound"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#121923]/88 text-white active:scale-95"
-                >
-                  {hud.muted ? (
-                    <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                  ) : (
-                    <Volume2 className="h-3.5 w-3.5 text-[#fde047]" />
-                  )}
-                </button>
+              <div
+                {...getHudGroupProps('utilities')}
+                className={`pointer-events-auto absolute top-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 ${
+                  hudArrangeMode ? 'cursor-grab touch-none ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
+              >
                 <button
                   onClick={handleOpenSettings}
                   aria-label="Settings"
@@ -1465,18 +1559,14 @@ export default function App() {
                 >
                   <Settings className="h-3.5 w-3.5 text-[#fde047]" />
                 </button>
-                <button
-                  onClick={() => engineRef.current?.pauseGame()}
-                  aria-label="Pause"
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#121923]/88 text-white active:scale-95"
-                >
-                  <Pause className="h-3.5 w-3.5" />
-                </button>
               </div>
 
               {/* Left Analog Virtual Joystick */}
               <div
-                className="pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-amber-300/40 bg-[#0b111c]/65"
+                {...getHudGroupProps('joystick')}
+                className={`pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-amber-300/40 bg-[#0b111c]/65 ${
+                  hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
                 onPointerDown={handlePointerDownJoy}
                 onPointerMove={handlePointerMoveJoy}
                 onPointerUp={handlePointerEndJoy}
@@ -1490,7 +1580,12 @@ export default function App() {
               </div>
 
               {/* Right Circular Fight Icon Pad */}
-              <div className="pointer-events-auto absolute right-5 bottom-5 z-30 grid touch-none select-none grid-cols-3 items-center gap-2.5">
+              <div
+                {...getHudGroupProps('actions')}
+                className={`pointer-events-auto absolute right-5 bottom-5 z-30 grid touch-none select-none grid-cols-3 items-center gap-2.5 ${
+                  hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
+              >
                 <button
                   onTouchStart={() => engineRef.current?.triggerFightAction('special', true)}
                   aria-label="Slam"
@@ -1549,7 +1644,12 @@ export default function App() {
 
           {/* Desktop Compact Bottom Fight Action Dock */}
           {!isMobile && hud.fight.result === 'fighting' && (
-            <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded border border-amber-400/50 bg-[#101622]/92 px-3 py-1.5 text-xs">
+            <div
+              {...getHudGroupProps('actions')}
+              className={`pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded border border-amber-400/50 bg-[#101622]/92 px-3 py-1.5 text-xs ${
+                hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+              }`}
+            >
               <button
                 onMouseDown={() => engineRef.current?.triggerFightAction('jab', true)}
                 className="cursor-pointer rounded bg-white/12 px-3 py-1.5 font-bold text-white hover:bg-white/22 whitespace-nowrap shrink-0"
@@ -1591,27 +1691,6 @@ export default function App() {
                 className="cursor-pointer rounded bg-emerald-500/25 px-3 py-1.5 font-bold text-emerald-200 hover:bg-emerald-500/40 whitespace-nowrap shrink-0"
               >
                 Dodge (Space)
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedMode('escape');
-                  engineRef.current?.setMode('escape');
-                }}
-                className="cursor-pointer rounded bg-[#d91e2a]/85 px-2.5 py-1.5 font-semibold text-white hover:bg-[#d91e2a] whitespace-nowrap shrink-0"
-              >
-                Explore Mode
-              </button>
-              <button
-                onClick={handleOpenSettings}
-                className="cursor-pointer rounded bg-white/10 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0"
-              >
-                <Settings className="h-3.5 w-3.5 text-[#fde047]" />
-              </button>
-              <button
-                onClick={() => engineRef.current?.pauseGame()}
-                className="cursor-pointer rounded bg-white/10 px-2.5 py-1.5 font-medium text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0"
-              >
-                <Pause className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
@@ -1794,39 +1873,18 @@ export default function App() {
           {isMobile && (
             <>
               {/* Compact top utility icons under top-left HUD */}
-              <div className="pointer-events-auto absolute top-[76px] left-4 z-30 flex items-center gap-2">
-                <button
-                  onClick={handleRequestFightMode}
-                  aria-label="1v1 Fight"
-                  title="1v1 Fight with Teacher"
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-400/55 bg-[#121923]/88 text-amber-300 active:scale-95"
-                >
-                  <Swords className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => engineRef.current?.toggleMute()}
-                  aria-label="Toggle Sound"
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-[#121923]/88 text-white active:scale-95"
-                >
-                  {hud.muted ? (
-                    <VolumeX className="h-4 w-4 text-rose-400" />
-                  ) : (
-                    <Volume2 className="h-4 w-4 text-[#fde047]" />
-                  )}
-                </button>
+              <div
+                {...getHudGroupProps('utilities')}
+                className={`pointer-events-auto absolute top-[76px] left-4 z-30 flex items-center gap-2 ${
+                  hudArrangeMode ? 'cursor-grab touch-none ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
+              >
                 <button
                   onClick={handleOpenSettings}
                   aria-label="Settings"
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-[#121923]/88 text-white active:scale-95"
                 >
                   <Settings className="h-4 w-4 text-[#fde047]" />
-                </button>
-                <button
-                  onClick={() => engineRef.current?.pauseGame()}
-                  aria-label="Pause"
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-[#121923]/88 text-white active:scale-95"
-                >
-                  <Pause className="h-4 w-4" />
                 </button>
               </div>
 
@@ -1842,7 +1900,10 @@ export default function App() {
 
               {/* Left Analog Virtual Joystick */}
               <div
-                className="pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/30 bg-[#0b111c]/65"
+                {...getHudGroupProps('joystick')}
+                className={`pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/30 bg-[#0b111c]/65 ${
+                  hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
                 onPointerDown={handlePointerDownJoy}
                 onPointerMove={handlePointerMoveJoy}
                 onPointerUp={handlePointerEndJoy}
@@ -1856,7 +1917,12 @@ export default function App() {
               </div>
 
               {/* Right Circular Escape Icon Pad */}
-              <div className="pointer-events-auto absolute right-5 bottom-5 z-30 grid touch-none select-none grid-cols-3 items-center gap-2.5">
+              <div
+                {...getHudGroupProps('actions')}
+                className={`pointer-events-auto absolute right-5 bottom-5 z-30 grid touch-none select-none grid-cols-3 items-center gap-2.5 ${
+                  hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+                }`}
+              >
                 <button
                   onTouchStart={() => engineRef.current?.toggleCameraMode()}
                   aria-label="Toggle Camera"
@@ -1930,7 +1996,12 @@ export default function App() {
 
           {/* Desktop Collapsible Unified Bottom Control Dock */}
           {!isMobile && (
-            <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center">
+            <div
+              {...getHudGroupProps('actions')}
+              className={`pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center ${
+                hudArrangeMode ? 'cursor-grab ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+              }`}
+            >
               <button
                 onClick={() => setDockOpen((o) => !o)}
                 className="flex cursor-pointer items-center gap-1 rounded-t border border-b-0 border-[#d91e2a]/50 bg-[#121923]/90 px-3 py-0.5 text-[11px] font-medium text-slate-200 hover:text-white whitespace-nowrap"
@@ -1963,13 +2034,6 @@ export default function App() {
                     Throw Tiffin (F)
                   </button>
                   <button
-                    onClick={handleRequestFightMode}
-                    className="cursor-pointer rounded bg-amber-400/20 px-2.5 py-1 font-semibold text-amber-200 transition-colors hover:bg-amber-400/35 whitespace-nowrap shrink-0"
-                  >
-                    <Swords className="mr-1 inline h-3.5 w-3.5" />
-                    1v1 Fight
-                  </button>
-                  <button
                     onClick={() => engineRef.current?.toggleMute()}
                     className="cursor-pointer rounded bg-white/10 px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
                   >
@@ -1987,20 +2051,6 @@ export default function App() {
                     }`}
                   >
                     Voice {hud.voicesEnabled ? 'On' : 'Off'}
-                  </button>
-                  <button
-                    onClick={handleOpenSettings}
-                    className="cursor-pointer rounded bg-white/10 px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
-                  >
-                    <Settings className="mr-1 inline h-3.5 w-3.5 text-[#fde047]" />
-                    Graphics
-                  </button>
-                  <button
-                    onClick={() => engineRef.current?.pauseGame()}
-                    className="cursor-pointer rounded bg-white/10 px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/20 whitespace-nowrap shrink-0"
-                  >
-                    <Pause className="mr-1 inline h-3.5 w-3.5" />
-                    Pause
                   </button>
                 </div>
               )}
@@ -2114,7 +2164,7 @@ export default function App() {
                 className="flex cursor-pointer items-center justify-center gap-2 rounded border border-white/25 bg-white/10 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
               >
                 <Settings className="h-4 w-4 text-[#fde047]" />
-                Graphics Settings ({quality === 'low' ? 'Low' : quality === 'medium' ? 'Medium' : 'Max'})
+                Game Settings
               </button>
               <button
                 onClick={() => engineRef.current?.restartGame()}
@@ -2134,7 +2184,36 @@ export default function App() {
         </div>
       )}
 
-      {/* === GRAPHICS & AUDIO SETTINGS MODAL (live switching without reload) === */}
+      {stage === 'active' && !isMobile && (
+        <div
+          {...getHudGroupProps('utilities')}
+          className={`pointer-events-auto absolute right-4 bottom-20 z-30 ${
+            hudArrangeMode ? 'cursor-grab touch-none ring-2 ring-dashed ring-amber-300/80 [&_*]:pointer-events-none' : ''
+          }`}
+        >
+          <button
+            type="button"
+            onClick={handleOpenSettings}
+            aria-label="Settings"
+            title="Settings"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-[#121923]/92 text-white shadow-lg hover:border-[#fde047]/70 hover:text-[#fde047]"
+          >
+            <Settings className="h-5 w-5 text-[#fde047]" />
+          </button>
+        </div>
+      )}
+
+      {stage === 'active' && hudArrangeMode && (
+        <button
+          type="button"
+          onClick={() => setHudArrangeMode(false)}
+          className="pointer-events-auto absolute bottom-4 left-1/2 z-50 -translate-x-1/2 rounded border border-amber-300 bg-[#101724]/95 px-4 py-2 text-xs font-bold text-amber-100 shadow-xl"
+        >
+          Finish arranging
+        </button>
+      )}
+
+      {/* === GRAPHICS & AUDIO SETTINGS MODAL === */}
       {settingsOpen && (
         <div
           className="menu-scroll pointer-events-auto absolute inset-0 z-40 flex items-start justify-center overflow-y-auto overflow-x-hidden bg-[#060911]/78 px-4 py-4 sm:items-center"
@@ -2161,6 +2240,7 @@ export default function App() {
               </button>
             </div>
 
+            {stage === 'intro' ? (
             <div className="mt-4">
               <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">
                 GRAPHICS QUALITY
@@ -2194,6 +2274,128 @@ export default function App() {
                 })}
               </div>
             </div>
+            ) : (
+              <>
+                <div className="mt-4">
+                  <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">
+                    GAME MENU
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {hud?.mode === 'escape' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          handleRequestFightMode();
+                        }}
+                        className="rounded border border-amber-300/50 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-400/25"
+                      >
+                        <Swords className="mr-1 inline h-3.5 w-3.5" />
+                        Start 1v1 Fight
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMode('escape');
+                          engineRef.current?.setMode('escape');
+                          setSettingsOpen(false);
+                        }}
+                        className="rounded border border-emerald-300/50 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-400/25"
+                      >
+                        <Compass className="mr-1 inline h-3.5 w-3.5" />
+                        Explore Mode
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (hud?.phase === 'paused') engineRef.current?.resumeGame();
+                        else engineRef.current?.pauseGame();
+                        setSettingsOpen(false);
+                      }}
+                      className="rounded border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                    >
+                      {hud?.phase === 'paused' ? <Play className="mr-1 inline h-3.5 w-3.5" /> : <Pause className="mr-1 inline h-3.5 w-3.5" />}
+                      {hud?.phase === 'paused' ? 'Resume' : 'Pause'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engineRef.current?.restartGame();
+                        setSettingsOpen(false);
+                      }}
+                      className="rounded border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                    >
+                      <RotateCcw className="mr-1 inline h-3.5 w-3.5" />
+                      Restart
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBackToIntro}
+                      className="col-span-2 rounded border border-rose-300/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20"
+                    >
+                      Back to Main Menu
+                    </button>
+                  </div>
+                  {hud?.mode === 'fight' && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(['sports', 'maths', 'principal'] as FightOpponentId[]).map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedOpponent(id);
+                            engineRef.current?.setFightOpponent(id);
+                          }}
+                          className={`rounded border px-3 py-1.5 text-xs font-semibold ${
+                            hud.fight?.opponentId === id
+                              ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                              : 'border-white/20 bg-white/5 text-slate-300'
+                          }`}
+                        >
+                          {FIGHT_OPPONENTS[id].name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    Graphics presets are chosen before starting a game and stay locked during play.
+                  </p>
+                </div>
+                <div className="mt-4 border-t border-white/10 pt-4">
+                  <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">
+                    CUSTOM HUD
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHudArrangeMode((current) => !current)}
+                      aria-pressed={hudArrangeMode}
+                      className={`flex-1 rounded border px-3 py-2 text-xs font-semibold ${
+                        hudArrangeMode
+                          ? 'border-amber-300 bg-amber-400/20 text-amber-100'
+                          : 'border-white/20 bg-white/5 text-slate-200'
+                      }`}
+                    >
+                      {hudArrangeMode ? 'Finish arranging' : 'Arrange buttons'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetHudLayout}
+                      className="rounded border border-white/20 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-400">
+                    {hudArrangeMode
+                      ? 'Drag the highlighted joystick, action buttons, or settings icon. Tap Finish arranging when done.'
+                      : 'Move the joystick, action buttons, and settings icon to comfortable positions.'}
+                  </p>
+                </div>
+              </>
+            )}
 
             <div className="mt-4 border-t border-white/10 pt-4">
               <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">

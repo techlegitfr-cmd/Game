@@ -1747,6 +1747,37 @@ export function createSchoolBus(): { group: THREE.Group; beamMats: THREE.ShaderM
   stripe.position.set(0, 1.25, 0);
   g.add(stripe);
 
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 768;
+  signCanvas.height = 128;
+  const signContext = signCanvas.getContext('2d');
+  if (signContext) {
+    signContext.fillStyle = '#fff4bd';
+    signContext.fillRect(0, 0, signCanvas.width, signCanvas.height);
+    signContext.strokeStyle = '#a21b22';
+    signContext.lineWidth = 12;
+    signContext.strokeRect(7, 7, signCanvas.width - 14, signCanvas.height - 14);
+    signContext.fillStyle = '#a21b22';
+    signContext.font = '900 82px Arial, sans-serif';
+    signContext.textAlign = 'center';
+    signContext.textBaseline = 'middle';
+    signContext.fillText('HUS HUS HUS', signCanvas.width / 2, signCanvas.height / 2 + 2);
+  }
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  const signMat = new THREE.MeshBasicMaterial({
+    map: signTexture,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  for (const side of [-1, 1]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 0.46), signMat);
+    sign.position.set(side * 1.245, 1.58, 0.08);
+    sign.rotation.y = side * Math.PI * 0.5;
+    g.add(sign);
+  }
+
   const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.96, 0.08), glassMat);
   windshield.position.set(0, 2.15, 3.86);
   g.add(windshield);
@@ -2612,6 +2643,7 @@ export function createInteractiveDoorModel(
   width = 3.0,
   height = 3.4,
   kind: 'wood' | 'campus_gate' = 'wood',
+  textures?: Pick<TextureLibrary, 'woodDesk' | 'woodDeskNormal' | 'woodDeskRough'>,
 ): InteractiveDoorRig {
   const root = new THREE.Group();
   const leafW = Math.max(0.6, width * 0.5 - 0.06);
@@ -2698,15 +2730,23 @@ export function createInteractiveDoorModel(
   } else {
     // Classic solid teakwood double-leaf classroom door with recessed panels & brass handles
     const woodMat = new THREE.MeshStandardMaterial({
-      color: 0x7c4a26,
+      color: textures ? 0xffffff : 0x7c4a26,
       roughness: 0.56,
       metalness: 0.06,
     });
     const panelMat = new THREE.MeshStandardMaterial({
-      color: 0x623719,
+      color: textures ? 0xd9c2a3 : 0x623719,
       roughness: 0.62,
       metalness: 0.04,
     });
+    if (textures) {
+      for (const material of [woodMat, panelMat]) {
+        material.map = textures.woodDesk;
+        material.normalMap = textures.woodDeskNormal;
+        material.roughnessMap = textures.woodDeskRough;
+        material.needsUpdate = true;
+      }
+    }
     const kickMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       metalness: 0.78,

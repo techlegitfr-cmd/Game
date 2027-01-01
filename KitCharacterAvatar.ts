@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { ClothSim } from './cloth';
+import type { AnimAction } from './types';
 import ananyaUrl from './assets/people/ananya.glb?url';
 import arjunUrl from './assets/people/arjun.glb?url';
 import kabirUrl from './assets/people/kabir.glb?url';
@@ -13,6 +14,29 @@ import zoyaUrl from './assets/people/zoya.glb?url';
 export type KitAvatarMotion = 'idle' | 'walk' | 'run' | 'sit';
 export type KitAvatarId = 'ananya' | 'arjun' | 'kabir' | 'meera' | 'rohan' | 'zoya';
 const requiredMotions: readonly KitAvatarMotion[] = ['idle', 'walk', 'run', 'sit'];
+
+type FightPose = {
+  action: AnimAction;
+  actionTime: number;
+  actionDuration: number;
+  cycle: number;
+};
+
+const combatBoneNames = [
+  'Bip01 Head',
+  'Bip01 Spine',
+  'Bip01 Spine1',
+  'Bip01 Spine2',
+  'Bip01 Pelvis',
+  'Bip01 L UpperArm',
+  'Bip01 L Forearm',
+  'Bip01 R UpperArm',
+  'Bip01 R Forearm',
+  'Bip01 L Thigh',
+  'Bip01 L Calf',
+  'Bip01 R Thigh',
+  'Bip01 R Calf',
+] as const;
 
 const avatarAssets: Record<KitAvatarId, string> = {
   ananya: ananyaUrl,
@@ -69,6 +93,8 @@ export class KitCharacterAvatar {
   private activeMotion: KitAvatarMotion = 'idle';
   private motionTimeScale = 1;
   private animationTime = 0;
+  private fightPose: FightPose | null = null;
+  private readonly combatBones = new Map<string, { bone: THREE.Bone; rest: THREE.Quaternion }>();
   private uniformTie: ClothSim | null = null;
   private uniformTieMaterial: THREE.MeshPhysicalMaterial | null = null;
 
@@ -88,6 +114,12 @@ export class KitCharacterAvatar {
     });
 
     this.mixer = new THREE.AnimationMixer(root);
+    for (const name of combatBoneNames) {
+      const bone = root.getObjectByName(name);
+      if (bone instanceof THREE.Bone) {
+        this.combatBones.set(name, { bone, rest: bone.quaternion.clone() });
+      }
+    }
     const clips = new Map(animations.map((clip) => [clip.name, clip]));
 
     this.actions = {
@@ -151,6 +183,7 @@ export class KitCharacterAvatar {
   }
 
   setMotion(motion: KitAvatarMotion, timeScale: number): void {
+    this.clearFightPose();
     this.motionTimeScale = THREE.MathUtils.clamp(timeScale, 0.5, 1.65);
     const next = this.actions[motion];
     next.timeScale = this.motionTimeScale;
@@ -165,6 +198,7 @@ export class KitCharacterAvatar {
   update(deltaSeconds: number): void {
     if (deltaSeconds <= 0) return;
     this.mixer.update(deltaSeconds);
+    if (this.fightPose) this.applyFightPose(this.fightPose);
     if (this.uniformTie) {
       this.animationTime += deltaSeconds;
       const gaitSpeed =
@@ -186,6 +220,16 @@ export class KitCharacterAvatar {
         -gaitSpeed * 0.55,
       );
     }
+  }
+
+  setFightPose(action: AnimAction, actionTime: number, actionDuration: number, cycle: number): void {
+    if (!['jab', 'cross', 'kick', 'special', 'block', 'dodge', 'hit', 'ko', 'victory'].includes(action)) {
+      this.clearFightPose();
+      return;
+    }
+    if (this.activeMotion !== 'idle') this.setMotion('idle', 1);
+    this.fightPose = { action, actionTime, actionDuration, cycle };
+    this.applyFightPose(this.fightPose);
   }
 
   findBone(name: string): THREE.Bone | null {
@@ -222,5 +266,128 @@ export class KitCharacterAvatar {
       throw new Error(`Character model is missing its "${name}" animation.`);
     }
     return this.mixer.clipAction(clip).setLoop(loop, Infinity);
+  }
+
+  private clearFightPose(): void {
+    if (!this.fightPose) return;
+    this.fightPose = null;
+    for (const { bone, rest } of this.combatBones.values()) {
+      bone.quaternion.copy(rest);
+    }
+  }
+
+  private applyFightPose(pose: FightPose): void {
+    const u = pose.actionDuration > 0
+      ? THREE.MathUtils.clamp(pose.actionTime / pose.actionDuration, 0, 1)
+      : 0;
+    const extension = u < 0.24
+      ? -Math.sin((u / 0.24) * Math.PI * 0.5) * 0.55
+      : u < 0.58
+        ? THREE.MathUtils.lerp(-0.55, 1, (u - 0.24) / 0.34)
+        : 1 - (u - 0.58) / 0.42;
+    const poseRotations = new Map<string, [number, number, number]>();
+    const set = (name: string, x: number, y = 0, z = 0) => poseRotations.set(name, [x, y, z]);
+    const guard = (raised: number) => {
+      set('Bip01 L UpperArm', -1.05 * raised, 0, 0.22 * raised);
+      set('Bip01 L Forearm', -1.15 * raised);
+      set('Bip01 R UpperArm', -1.05 * raised, 0, -0.22 * raised);
+      set('Bip01 R Forearm', -1.15 * raised);
+    };
+
+    switch (pose.action) {
+      case 'jab':
+        guard(1);
+        set('Bip01 L UpperArm', -0.72 - Math.max(0, extension) * 0.8, 0, 0.08);
+        set('Bip01 L Forearm', -0.95 * (1 - Math.max(0, extension)));
+        set('Bip01 Spine', 0.08, 0.35 * extension);
+        break;
+      case 'cross':
+        guard(1);
+        set('Bip01 R UpperArm', -0.7 - Math.max(0, extension) * 0.9, 0, -0.08);
+        set('Bip01 R Forearm', -0.95 * (1 - Math.max(0, extension)));
+        set('Bip01 Spine', 0.12, -0.58 * extension);
+        set('Bip01 Pelvis', 0, -0.22 * extension);
+        break;
+      case 'kick': {
+        const kick = u < 0.34
+          ? THREE.MathUtils.lerp(0, 1, u / 0.34)
+          : u < 0.62
+            ? 1
+            : THREE.MathUtils.lerp(1, 0, (u - 0.62) / 0.38);
+        guard(0.75);
+        set('Bip01 Spine', -0.18 * kick, -0.16 * kick);
+        set('Bip01 L Thigh', -0.42 * kick);
+        set('Bip01 L Calf', 0.22 * kick);
+        set('Bip01 R Thigh', -1.38 * kick);
+        set('Bip01 R Calf', 0.28 * (1 - kick));
+        break;
+      }
+      case 'special': {
+        const slam = u < 0.5 ? -0.6 * (u / 0.5) : 1.0 - (u - 0.5) / 0.5;
+        const lift = Math.sin(Math.min(1, u / 0.5) * Math.PI);
+        set('Bip01 L UpperArm', -2.0 * Math.max(0, 1 - u), 0, 0.3);
+        set('Bip01 R UpperArm', -2.0 * Math.max(0, 1 - u), 0, -0.3);
+        set('Bip01 L Forearm', -0.35);
+        set('Bip01 R Forearm', -0.35);
+        set('Bip01 Spine', 0.5 * slam);
+        set('Bip01 L Thigh', -0.45 * lift);
+        set('Bip01 R Thigh', -0.35 * lift);
+        set('Bip01 L Calf', 0.65 * lift);
+        set('Bip01 R Calf', 0.55 * lift);
+        break;
+      }
+      case 'block':
+        guard(1);
+        set('Bip01 Spine', 0.12);
+        set('Bip01 L Thigh', -0.18);
+        set('Bip01 R Thigh', -0.18);
+        break;
+      case 'dodge': {
+        const dip = Math.sin(u * Math.PI);
+        set('Bip01 Spine', 0.3, 0, 0.25 * dip);
+        set('Bip01 Head', -0.2 * dip);
+        set('Bip01 L UpperArm', -0.75);
+        set('Bip01 R UpperArm', -0.75);
+        set('Bip01 L Thigh', -0.35);
+        set('Bip01 R Thigh', -0.35);
+        set('Bip01 L Calf', 0.45);
+        set('Bip01 R Calf', 0.45);
+        break;
+      }
+      case 'hit':
+        set('Bip01 Spine', -0.38 * Math.sin(u * Math.PI), 0, 0.18);
+        set('Bip01 Head', -0.28);
+        set('Bip01 L UpperArm', -0.5, 0, 0.4);
+        set('Bip01 R UpperArm', -0.5, 0, -0.4);
+        break;
+      case 'ko': {
+        const fall = THREE.MathUtils.smoothstep(u, 0, 0.72);
+        set('Bip01 Spine', 0, 0, 1.35 * fall);
+        set('Bip01 Head', -0.3 * fall);
+        set('Bip01 L UpperArm', -0.7 * fall, 0, 0.7 * fall);
+        set('Bip01 R UpperArm', -0.3 * fall, 0, -0.7 * fall);
+        break;
+      }
+      case 'victory': {
+        const cheer = Math.sin(pose.cycle * 6.5);
+        set('Bip01 L UpperArm', -2.35 + cheer * 0.12, 0, 0.28);
+        set('Bip01 R UpperArm', -2.35 - cheer * 0.12, 0, -0.28);
+        set('Bip01 Spine', -0.08);
+        set('Bip01 L Thigh', -0.12);
+        set('Bip01 R Thigh', 0.12);
+        break;
+      }
+    }
+
+    const rotation = new THREE.Quaternion();
+    for (const [name, entry] of this.combatBones) {
+      const angles = poseRotations.get(name);
+      if (!angles) {
+        entry.bone.quaternion.copy(entry.rest);
+        continue;
+      }
+      rotation.setFromEuler(new THREE.Euler(...angles, 'XYZ'));
+      entry.bone.quaternion.copy(entry.rest).multiply(rotation);
+    }
   }
 }

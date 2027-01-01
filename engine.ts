@@ -302,6 +302,7 @@ export class BunkpurGameEngine {
   private disposed = false;
   private clock = new THREE.Clock();
   private totalTime = 0;
+  private readonly grassTimeUniform = { value: 0 };
   private lastHudPush = 0;
 
   // Dynamic environment objects
@@ -1493,7 +1494,7 @@ export class BunkpurGameEngine {
       }
       const rig = def.classroomDoor
         ? createSingleLeafDoorModel(def.width, def.height, def.hingeSide, this.textures)
-        : createInteractiveDoorModel(def.width, def.height, def.kind);
+        : createInteractiveDoorModel(def.width, def.height, def.kind, this.textures);
       rig.root.position.set(def.x, 0, def.z);
       rig.root.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
       this.scene.add(rig.root);
@@ -1674,6 +1675,74 @@ export class BunkpurGameEngine {
     if (shrubInst.instanceColor) shrubInst.instanceColor.needsUpdate = true;
     shrubInst.computeBoundingSphere();
     this.scene.add(shrubInst);
+
+    const grassZones: Array<[number, number, number, number]> = [
+      [-50, -40, -40, 35],
+      [40, 50, -40, 35],
+      [-38, 38, 38, 48],
+      [-38, 38, -53, -44],
+    ];
+    const bladeCount = 1200;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const phases: number[] = [];
+    const indices: number[] = [];
+    let seed = 0x4f1bbcdc;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let i = 0; i < bladeCount; i++) {
+      const zone = grassZones[i % grassZones.length];
+      const x = zone[0] + random() * (zone[1] - zone[0]);
+      const z = zone[2] + random() * (zone[3] - zone[2]);
+      const width = 0.045 + random() * 0.055;
+      const height = 0.2 + random() * 0.32;
+      const lean = (random() - 0.5) * 0.16;
+      const base = positions.length / 3;
+      positions.push(
+        x - width, 0.025, z,
+        x + width, 0.025, z,
+        x + lean, height, z,
+        x + lean + width * 0.4, height * 0.48, z,
+      );
+      const shade = 0.72 + random() * 0.28;
+      for (let vertex = 0; vertex < 4; vertex++) {
+        colors.push(0.19 * shade, 0.53 * shade, 0.16 * shade);
+        phases.push(random() * Math.PI * 2);
+      }
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+
+    const grassGeometry = new THREE.BufferGeometry();
+    grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    grassGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    grassGeometry.setAttribute('aGrassPhase', new THREE.Float32BufferAttribute(phases, 1));
+    grassGeometry.setIndex(indices);
+    grassGeometry.computeVertexNormals();
+    const grassMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 1,
+      side: THREE.DoubleSide,
+    });
+    grassMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uGrassTime = this.grassTimeUniform;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        '#include <common>\nuniform float uGrassTime;\nattribute float aGrassPhase;',
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ntransformed.x += sin(uGrassTime * 1.15 + aGrassPhase + position.y * 1.4) * position.y * 0.12;',
+      );
+    };
+    grassMaterial.customProgramCacheKey = () => 'campus-grass-sway-v1';
+    const grass = new THREE.Mesh(grassGeometry, grassMaterial);
+    grass.frustumCulled = false;
+    grass.castShadow = false;
+    grass.receiveShadow = true;
+    this.scene.add(grass);
   }
 
   private buildPickups(): void {
@@ -1848,7 +1917,7 @@ export class BunkpurGameEngine {
     this.playerAvatarMotion = motion;
     if (!this.playerRig) return;
     const useKitAvatar = Boolean(this.playerAvatar);
-    this.playerRig.bodyRoot.visible = false;
+    this.playerRig.bodyRoot.visible = !useKitAvatar;
     if (this.playerAvatar) {
       this.playerAvatar.root.visible = useKitAvatar;
       if (useKitAvatar) {
@@ -3036,6 +3105,7 @@ export class BunkpurGameEngine {
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
     this.totalTime += dt;
+    this.grassTimeUniform.value = this.totalTime;
 
     // Update Night HDRI sky dome, twinkling stars, volumetric light shaders & particles
     this.nightEnv.update(this.totalTime);
@@ -4078,7 +4148,7 @@ export class BunkpurGameEngine {
     const avatar = this.fightTeacherAvatar;
     if (!rig) return;
     const useKitAvatar = Boolean(avatar);
-    rig.bodyRoot.visible = false;
+    rig.bodyRoot.visible = !useKitAvatar;
     if (avatar) {
       avatar.root.visible = useKitAvatar;
       if (useKitAvatar) {
@@ -4285,6 +4355,22 @@ export class BunkpurGameEngine {
       this.playerRig.root.position.set(this.px, 0, this.pz);
       this.playerRig.root.rotation.y = this.playerMeshYaw;
       this.setPlayerAvatarMotion(kitMotionFor(this.fightPlayerAction), dt);
+      this.playerAvatar?.setFightPose(
+        this.fightPlayerAction,
+        this.fightPlayerActionTime,
+        this.fightPlayerActionDur,
+        this.totalTime,
+      );
+      if (!this.playerAvatar) {
+        updateHumanoidAnimation(this.playerRig, {
+          action: this.fightPlayerAction,
+          cycle: this.walkAnimCycle,
+          actionTime: this.fightPlayerActionTime,
+          actionDur: this.fightPlayerActionDur,
+          time: this.totalTime,
+          dt,
+        });
+      }
     }
 
     // Animate Teacher rig
@@ -4299,6 +4385,22 @@ export class BunkpurGameEngine {
         this.fightTeacherRig.telegraphRing.scale.set(pulse, pulse, 1);
       }
       this.setFightTeacherAvatarMotion(kitMotionFor(this.fightTeacherAction), dt);
+      this.fightTeacherAvatar?.setFightPose(
+        this.fightTeacherAction,
+        this.fightTeacherActionTime,
+        this.fightTeacherActionDur,
+        this.totalTime,
+      );
+      if (!this.fightTeacherAvatar) {
+        updateHumanoidAnimation(this.fightTeacherRig, {
+          action: this.fightTeacherAction,
+          cycle: this.fightTeacherWalkCycle,
+          actionTime: this.fightTeacherActionTime,
+          actionDur: this.fightTeacherActionDur,
+          time: this.totalTime,
+          dt,
+        });
+      }
     }
 
     // Dynamic 3D over-the-shoulder follow camera tracking right behind the player character toward the Teacher!
