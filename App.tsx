@@ -53,6 +53,33 @@ const STORAGE_GENDER = 'bunkpur_player_gender_v1';
 const STORAGE_SPAWN_ROOM = 'bunkpur_spawn_room_v1';
 const MAX_JOY_RADIUS = 36;
 
+export function getJoystickInput(
+  centerX: number,
+  centerY: number,
+  pointerX: number,
+  pointerY: number,
+  radius: number,
+): { knobX: number; knobY: number; x: number; z: number } {
+  const maxRadius = Number.isFinite(radius) && radius > 0 ? radius : 1;
+  const rawX = pointerX - centerX;
+  const rawY = pointerY - centerY;
+  const distance = Math.hypot(rawX, rawY);
+  const scale = distance > maxRadius ? maxRadius / distance : 1;
+  const knobX = rawX * scale;
+  const knobY = rawY * scale;
+  return { knobX, knobY, x: knobX / maxRadius, z: knobY / maxRadius };
+}
+
+export function trackPointerId(
+  activePointerId: number | null,
+  eventPointerId: number,
+  action: 'start' | 'move' | 'end',
+): number | null {
+  if (action === 'start') return activePointerId === null ? eventPointerId : activePointerId;
+  if (activePointerId !== eventPointerId) return activePointerId;
+  return action === 'end' ? null : activePointerId;
+}
+
 const GRAPHICS_OPTIONS: Array<{
   id: GraphicsQuality;
   title: string;
@@ -215,14 +242,12 @@ export default function App() {
   const modalNameInputRef = useRef<HTMLInputElement | null>(null);
 
   // Virtual joystick touch tracking
-  const joyRef = useRef<{ active: boolean; id: number | null; ox: number; oy: number }>({
-    active: false,
+  const joyRef = useRef<{ id: number | null; ox: number; oy: number }>({
     id: null,
     ox: 0,
     oy: 0,
   });
-  const lookTouchRef = useRef<{ active: boolean; id: number | null; lx: number; ly: number }>({
-    active: false,
+  const lookTouchRef = useRef<{ id: number | null; lx: number; ly: number }>({
     id: null,
     lx: 0,
     ly: 0,
@@ -281,6 +306,16 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (hud?.phase === 'playing') return;
+    joyRef.current.id = null;
+    lookTouchRef.current.id = null;
+    setJoyKnob({ x: 0, y: 0 });
+    setMobileSprintHeld(false);
+    engineRef.current?.setVirtualMove(0, 0);
+    engineRef.current?.triggerVirtualAction('sprint', false);
+  }, [hud?.phase]);
 
 
 
@@ -502,71 +537,63 @@ export default function App() {
     setStage('intro');
   };
 
-  const handleTouchStartJoy = (e: React.TouchEvent<HTMLDivElement>) => {
-    const t = e.changedTouches[0];
-    if (!t) return;
+  const handlePointerDownJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyRef.current.id !== null) return;
+    const id = trackPointerId(joyRef.current.id, e.pointerId, 'start');
+    if (id === null) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
     const ox = rect.left + rect.width / 2;
     const oy = rect.top + rect.height / 2;
-    joyRef.current = { active: true, id: t.identifier, ox, oy };
-    const rawDx = t.clientX - ox;
-    const rawDy = t.clientY - oy;
-    const dist = Math.hypot(rawDx, rawDy);
-    const scale = dist > MAX_JOY_RADIUS ? MAX_JOY_RADIUS / dist : 1;
-    const dx = rawDx * scale;
-    const dy = rawDy * scale;
-    setJoyKnob({ x: dx, y: dy });
-    engineRef.current?.setVirtualMove(dx / MAX_JOY_RADIUS, dy / MAX_JOY_RADIUS);
+    joyRef.current = { id, ox, oy };
+    const input = getJoystickInput(ox, oy, e.clientX, e.clientY, MAX_JOY_RADIUS);
+    setJoyKnob({ x: input.knobX, y: input.knobY });
+    engineRef.current?.setVirtualMove(input.x, input.z);
   };
 
-  const handleTouchMoveJoy = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!joyRef.current.active) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === joyRef.current.id) {
-        const rawDx = t.clientX - joyRef.current.ox;
-        const rawDy = t.clientY - joyRef.current.oy;
-        const dist = Math.hypot(rawDx, rawDy);
-        const scale = dist > MAX_JOY_RADIUS ? MAX_JOY_RADIUS / dist : 1;
-        const dx = rawDx * scale;
-        const dy = rawDy * scale;
-        setJoyKnob({ x: dx, y: dy });
-        engineRef.current?.setVirtualMove(dx / MAX_JOY_RADIUS, dy / MAX_JOY_RADIUS);
-      }
-    }
+  const handlePointerMoveJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (trackPointerId(joyRef.current.id, e.pointerId, 'move') !== e.pointerId) return;
+    const input = getJoystickInput(
+      joyRef.current.ox,
+      joyRef.current.oy,
+      e.clientX,
+      e.clientY,
+      MAX_JOY_RADIUS,
+    );
+    setJoyKnob({ x: input.knobX, y: input.knobY });
+    engineRef.current?.setVirtualMove(input.x, input.z);
   };
 
-  const handleTouchEndJoy = () => {
-    joyRef.current.active = false;
-    joyRef.current.id = null;
+  const handlePointerEndJoy = (e: React.PointerEvent<HTMLDivElement>) => {
+    const id = trackPointerId(joyRef.current.id, e.pointerId, 'end');
+    if (id === joyRef.current.id) return;
+    joyRef.current.id = id;
     setJoyKnob({ x: 0, y: 0 });
     engineRef.current?.setVirtualMove(0, 0);
   };
 
-  const handleTouchStartLook = (e: React.TouchEvent<HTMLDivElement>) => {
-    const t = e.changedTouches[0];
-    if (!t) return;
-    lookTouchRef.current = { active: true, id: t.identifier, lx: t.clientX, ly: t.clientY };
+  const handlePointerDownLook = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookTouchRef.current.id !== null) return;
+    const id = trackPointerId(lookTouchRef.current.id, e.pointerId, 'start');
+    if (id === null) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    lookTouchRef.current = { id, lx: e.clientX, ly: e.clientY };
   };
 
-  const handleTouchMoveLook = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!lookTouchRef.current.active) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === lookTouchRef.current.id) {
-        engineRef.current?.setVirtualLookDelta(
-          t.clientX - lookTouchRef.current.lx,
-          t.clientY - lookTouchRef.current.ly,
-        );
-        lookTouchRef.current.lx = t.clientX;
-        lookTouchRef.current.ly = t.clientY;
-      }
-    }
+  const handlePointerMoveLook = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (trackPointerId(lookTouchRef.current.id, e.pointerId, 'move') !== e.pointerId) return;
+    engineRef.current?.setVirtualLookDelta(
+      e.clientX - lookTouchRef.current.lx,
+      e.clientY - lookTouchRef.current.ly,
+    );
+    lookTouchRef.current.lx = e.clientX;
+    lookTouchRef.current.ly = e.clientY;
   };
 
-  const handleTouchEndLook = () => {
-    lookTouchRef.current.active = false;
-    lookTouchRef.current.id = null;
+  const handlePointerEndLook = (e: React.PointerEvent<HTMLDivElement>) => {
+    const id = trackPointerId(lookTouchRef.current.id, e.pointerId, 'end');
+    if (id === lookTouchRef.current.id) return;
+    lookTouchRef.current.id = id;
   };
 
   const displayBestTime = hud?.bestTimeSec ?? savedBest.time;
@@ -1343,10 +1370,11 @@ export default function App() {
               {/* Left Analog Virtual Joystick */}
               <div
                 className="pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-amber-300/40 bg-[#0b111c]/65"
-                onTouchStart={handleTouchStartJoy}
-                onTouchMove={handleTouchMoveJoy}
-                onTouchEnd={handleTouchEndJoy}
-                onTouchCancel={handleTouchEndJoy}
+                onPointerDown={handlePointerDownJoy}
+                onPointerMove={handlePointerMoveJoy}
+                onPointerUp={handlePointerEndJoy}
+                onPointerCancel={handlePointerEndJoy}
+                onLostPointerCapture={handlePointerEndJoy}
               >
                 <div
                   className="pointer-events-none h-11 w-11 rounded-full border border-white/50 bg-amber-400/85 shadow-[0_0_16px_rgba(251,191,36,0.45)]"
@@ -1698,19 +1726,21 @@ export default function App() {
               {/* Right-half touch drag area to look around */}
               <div
                 className="pointer-events-auto absolute top-28 right-0 bottom-0 left-1/2 z-10 touch-none"
-                onTouchStart={handleTouchStartLook}
-                onTouchMove={handleTouchMoveLook}
-                onTouchEnd={handleTouchEndLook}
-                onTouchCancel={handleTouchEndLook}
+                onPointerDown={handlePointerDownLook}
+                onPointerMove={handlePointerMoveLook}
+                onPointerUp={handlePointerEndLook}
+                onPointerCancel={handlePointerEndLook}
+                onLostPointerCapture={handlePointerEndLook}
               />
 
               {/* Left Analog Virtual Joystick */}
               <div
                 className="pointer-events-auto absolute bottom-6 left-5 z-30 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/30 bg-[#0b111c]/65"
-                onTouchStart={handleTouchStartJoy}
-                onTouchMove={handleTouchMoveJoy}
-                onTouchEnd={handleTouchEndJoy}
-                onTouchCancel={handleTouchEndJoy}
+                onPointerDown={handlePointerDownJoy}
+                onPointerMove={handlePointerMoveJoy}
+                onPointerUp={handlePointerEndJoy}
+                onPointerCancel={handlePointerEndJoy}
+                onLostPointerCapture={handlePointerEndJoy}
               >
                 <div
                   className="pointer-events-none h-11 w-11 rounded-full border border-white/50 bg-amber-400/85 shadow-[0_0_16px_rgba(251,191,36,0.45)]"

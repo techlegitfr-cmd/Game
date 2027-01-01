@@ -2751,6 +2751,62 @@ export function createInteractiveDoorModel(
   return { root, leftPivot, rightPivot };
 }
 
+export function createSingleLeafDoorModel(
+  width = 2.7,
+  height = 3.4,
+  hingeSide: -1 | 1 = -1,
+): InteractiveDoorRig {
+  const root = new THREE.Group();
+  const leftPivot = new THREE.Group();
+  const rightPivot = new THREE.Group();
+  leftPivot.position.x = hingeSide * (width * 0.5 - 0.05);
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x7c4a26,
+    roughness: 0.56,
+    metalness: 0.06,
+  });
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: 0x623719,
+    roughness: 0.62,
+    metalness: 0.04,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    metalness: 0.88,
+    roughness: 0.24,
+  });
+  const leafWidth = width - 0.1;
+  const centerX = -hingeSide * leafWidth * 0.5;
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(leafWidth, height - 0.08, 0.1),
+    woodMat,
+  );
+  body.position.set(centerX, (height - 0.08) * 0.5 + 0.02, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  leftPivot.add(body);
+
+  for (const [panelY, panelHeight] of [[2.28, 1.38], [0.88, 0.96]]) {
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(leafWidth - 0.28, panelHeight, 0.125),
+      panelMat,
+    );
+    panel.position.set(centerX, panelY, 0);
+    leftPivot.add(panel);
+  }
+
+  const handle = new THREE.Mesh(
+    new THREE.SphereGeometry(0.065, 10, 8),
+    brassMat,
+  );
+  handle.position.set(centerX + hingeSide * (leafWidth * 0.5 - 0.18), 1.15, 0.09);
+  leftPivot.add(handle);
+
+  root.add(leftPivot, rightPivot);
+  return { root, leftPivot, rightPivot };
+}
+
 /**
  * Additive glowing crescent slash arc mesh for 1v1 punch, kick, scale & special VFX trails.
  */

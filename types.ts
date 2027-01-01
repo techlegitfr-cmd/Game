@@ -104,6 +104,9 @@ export interface InteractiveDoorDef {
   kind: 'wood' | 'campus_gate';
   swingDir: -1 | 1;
   defaultOpen?: boolean;
+  classroomDoor?: boolean;
+  inwardX?: -1 | 1;
+  hingeSide?: -1 | 1;
 }
 
 export interface PickupDef {

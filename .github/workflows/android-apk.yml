@@ -17,102 +17,44 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check for Godot project
-        run: |
-          if [ ! -f native/project.godot ]; then
-            echo "::error::native/project.godot is missing; cannot export a Godot APK."
-            exit 1
-          fi
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0 cmdline-tools;latest cmake;3.10.2.4988404 ndk;28.1.13356709
+          packages: platform-tools platforms;android-37 build-tools;37.0.0
 
-      - name: Install Godot 4.5.1 and export templates
-        shell: bash
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and test game
         run: |
-          set -euo pipefail
-          godot_dir="$GITHUB_WORKSPACE/.godot-ci"
-          templates_dir="$HOME/.local/share/godot/export_templates/4.5.1.stable"
-          mkdir -p "$godot_dir" "$templates_dir"
+          npm run lint
+          npm run test
 
-          curl --fail --location --retry 3 \
-            https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip \
-            --output "$godot_dir/godot.zip"
-          unzip -q -o "$godot_dir/godot.zip" -d "$godot_dir"
-          chmod +x "$godot_dir/Godot_v4.5.1-stable_linux.x86_64"
-          ln -sf "$godot_dir/Godot_v4.5.1-stable_linux.x86_64" "$godot_dir/godot"
-          echo "$godot_dir" >> "$GITHUB_PATH"
+      - name: Build web assets
+        run: npm run build
 
-          curl --fail --location --retry 3 \
-            https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_export_templates.tpz \
-            --output "$godot_dir/export_templates.tpz"
-          mkdir -p "$godot_dir/templates"
-          unzip -q -o "$godot_dir/export_templates.tpz" -d "$godot_dir/templates"
-          find "$godot_dir/templates" -type f -exec cp {} "$templates_dir/" \;
-          test -f "$templates_dir/android_debug.apk"
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
 
-      - name: Configure Godot Android SDK paths
-        shell: bash
-        run: |
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          EOF
-          keytool -genkeypair \
-            -keystore "$RUNNER_TEMP/android-debug.keystore" \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          preset = Path("native/export_presets.cfg")
-          config = preset.read_text()
-          options = {
-              'keystore/debug=""': f'keystore/debug="{os.environ["RUNNER_TEMP"]}/android-debug.keystore"',
-              'keystore/debug_user=""': 'keystore/debug_user="androiddebugkey"',
-              'keystore/debug_password=""': 'keystore/debug_password="android"',
-          }
-          for empty, configured in options.items():
-              if config.count(empty) != 1:
-                  raise SystemExit(f"Expected exactly one {empty} setting in Android export preset")
-              config = config.replace(empty, configured)
-          preset.write_text(config)
-          PY
-
-      - name: Import Godot project
-        run: godot --headless --editor --path native --import
-
-      - name: Smoke-test native game
-        run: godot --headless --path native --script res://tests/smoke_test.gd
-
-      - name: Export Android debug APK
-        run: |
-          mkdir -p build/android
-          godot --headless --path native \
-            --export-debug "Android Debug" \
-            "$GITHUB_WORKSPACE/build/android/hus-hus-hus-debug.apk"
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug
+        working-directory: android
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: hus-hus-hus-android-debug-apk
-          path: build/android/hus-hus-hus-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

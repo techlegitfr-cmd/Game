@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hus Hus Hus</string>
+    <string name="title_activity_main">Hus Hus Hus</string>
+    <string name="package_name">com.techlegitfr.game</string>
+    <string name="custom_url_scheme">com.techlegitfr.game</string>
+</resources>

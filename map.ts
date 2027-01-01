@@ -251,26 +251,32 @@ export const MAP_WALLS: WallBox[] = [
   wall('lw-div-1', -36.0, -3.0, -25.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('lw-div-2', -36.0, 8.0, -25.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('lw-div-s', -36.0, 19.0, -25.0, 19.0, 0.48, WALL_HEIGHT, 'solid'),
-  // East corridor walls facing Left Corridor (x = -25.0) — normal solid white walls + 3.0m doorways with interactive doors!
-  wall('c10a-e1', -25.0, -14.0, -25.0, -10.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c10a-e2', -25.0, -7.0, -25.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c10b-e1', -25.0, -3.0, -25.0, 1.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c10b-e2', -25.0, 4.0, -25.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c10c-e1', -25.0, 8.0, -25.0, 12.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c10c-e2', -25.0, 15.0, -25.0, 19.0, 0.48, WALL_HEIGHT, 'solid'),
+  // Classroom corridor walls keep two separate door openings per room.
+  wall('c10a-e1', -25.0, -14.0, -25.0, -12.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10a-mid', -25.0, -9.66, -25.0, -7.34, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10a-e2', -25.0, -4.16, -25.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10b-e1', -25.0, -3.0, -25.0, -1.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10b-mid', -25.0, 1.34, -25.0, 3.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10b-e2', -25.0, 6.84, -25.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10c-e1', -25.0, 8.0, -25.0, 9.16, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10c-mid', -25.0, 12.34, -25.0, 14.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c10c-e2', -25.0, 17.84, -25.0, 19.0, 0.48, WALL_HEIGHT, 'solid'),
 
   // === RIGHT WING INNER COLUMN: CLASS 12-D, 12-C, 12-A1 (x: 11..22, z: -14..19) ===
   wall('rw-in-n', 11.0, -14.0, 22.0, -14.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('rw-in-1', 11.0, -3.0, 22.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('rw-in-2', 11.0, 8.0, 22.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('rw-in-s', 11.0, 19.0, 22.0, 19.0, 0.56, WALL_HEIGHT, 'solid'),
-  // East corridor walls facing East Central Corridor (x = 22.0) — normal solid white walls + 3.0m doorways with interactive doors!
-  wall('c12d-e1', 22.0, -14.0, 22.0, -10.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12d-e2', 22.0, -7.0, 22.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12c-e1', 22.0, -3.0, 22.0, 1.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12c-e2', 22.0, 4.0, 22.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12a1-e1', 22.0, 8.0, 22.0, 12.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12a1-e2', 22.0, 15.0, 22.0, 19.0, 0.48, WALL_HEIGHT, 'solid'),
+  // Inner east-corridor classroom walls with paired door openings.
+  wall('c12d-e1', 22.0, -14.0, 22.0, -12.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12d-mid', 22.0, -9.66, 22.0, -7.34, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12d-e2', 22.0, -4.16, 22.0, -3.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12c-e1', 22.0, -3.0, 22.0, -1.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12c-mid', 22.0, 1.34, 22.0, 3.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12c-e2', 22.0, 6.84, 22.0, 8.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a1-e1', 22.0, 8.0, 22.0, 9.16, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a1-mid', 22.0, 12.34, 22.0, 14.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a1-e2', 22.0, 17.84, 22.0, 19.0, 0.48, WALL_HEIGHT, 'solid'),
 
   // === RIGHT WING OUTER COLUMN: CLASS 12-B, 12-B1, 12-A (x: 26.5..37.5, z: -14..19) ===
   // East outer wall: 3 OPEN windows per classroom (old chalkboard wall, shutters open outward East!)
@@ -281,13 +287,16 @@ export const MAP_WALLS: WallBox[] = [
   wall('rw-out-1', 26.5, -3.0, 37.5, -3.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('rw-out-2', 26.5, 8.0, 37.5, 8.0, 0.48, WALL_HEIGHT, 'solid'),
   wall('rw-out-s', 26.5, 19.0, 37.5, 19.0, 0.56, WALL_HEIGHT, 'solid'),
-  // West corridor walls facing East Central Corridor (x = 26.5) — normal solid white walls + 3.0m doorways with interactive doors!
-  wall('c12b-w1', 26.5, -14.0, 26.5, -10.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12b-w2', 26.5, -7.0, 26.5, -3.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12b1-w1', 26.5, -3.0, 26.5, 1.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12b1-w2', 26.5, 4.0, 26.5, 8.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12a-w1', 26.5, 8.0, 26.5, 12.0, 0.48, WALL_HEIGHT, 'solid'),
-  wall('c12a-w2', 26.5, 15.0, 26.5, 19.0, 0.48, WALL_HEIGHT, 'solid'),
+  // West-corridor classroom walls with paired door openings.
+  wall('c12b-w1', 26.5, -14.0, 26.5, -12.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12b-mid', 26.5, -9.66, 26.5, -7.34, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12b-w2', 26.5, -4.16, 26.5, -3.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12b1-w1', 26.5, -3.0, 26.5, -1.84, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12b1-mid', 26.5, 1.34, 26.5, 3.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12b1-w2', 26.5, 6.84, 26.5, 8.0, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a-w1', 26.5, 8.0, 26.5, 9.16, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a-mid', 26.5, 12.34, 26.5, 14.66, 0.48, WALL_HEIGHT, 'solid'),
+  wall('c12a-w2', 26.5, 17.84, 26.5, 19.0, 0.48, WALL_HEIGHT, 'solid'),
   // South cap closing the East Central Corridor (z = 19.0)
   wall('ecor-s-cap', 22.0, 19.0, 26.5, 19.0, 0.65, WALL_HEIGHT, 'solid'),
 
@@ -336,20 +345,29 @@ export const INTERACTIVE_DOORS: InteractiveDoorDef[] = [
   { id: 'door-principal', label: 'Principal Office Door', x: -14.2, z: -19.0, width: 3.2, height: 3.4, axis: 'x', kind: 'wood', swingDir: -1, defaultOpen: true },
   { id: 'door-fees', label: 'Fees Counter Door', x: 12.85, z: -19.0, width: 3.2, height: 3.4, axis: 'x', kind: 'wood', swingDir: -1, defaultOpen: true },
 
-  // Left Wing: Class 10-A, 10-B, 10-C (doorways along x = -25.0)
-  { id: 'door-10a', label: 'Class 10-A Door', x: -25.0, z: -8.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
-  { id: 'door-10b', label: 'Class 10-B Door', x: -25.0, z: 2.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
-  { id: 'door-10c', label: 'Class 10-C Door', x: -25.0, z: 13.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
+  // Left Wing classrooms: single-leaf front/back doors swing inward.
+  { id: 'door-10a-front', label: 'Class 10-A Front Door', x: -25.0, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10a-back', label: 'Class 10-A Back Door', x: -25.0, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10b-front', label: 'Class 10-B Front Door', x: -25.0, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10b-back', label: 'Class 10-B Back Door', x: -25.0, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10c-front', label: 'Class 10-C Front Door', x: -25.0, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10c-back', label: 'Class 10-C Back Door', x: -25.0, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
 
-  // Right Wing Inner: Class 12-D, 12-C, 12-A1 (doorways along x = 22.0)
-  { id: 'door-12d', label: 'Class 12-D Door', x: 22.0, z: -8.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
-  { id: 'door-12c', label: 'Class 12-C Door', x: 22.0, z: 2.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
-  { id: 'door-12a1', label: 'Class 12-A1 Door', x: 22.0, z: 13.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false },
+  // Right Wing inner classrooms open toward the west.
+  { id: 'door-12d-front', label: 'Class 12-D Front Door', x: 22.0, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12d-back', label: 'Class 12-D Back Door', x: 22.0, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12c-front', label: 'Class 12-C Front Door', x: 22.0, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12c-back', label: 'Class 12-C Back Door', x: 22.0, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12a1-front', label: 'Class 12-A1 Front Door', x: 22.0, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12a1-back', label: 'Class 12-A1 Back Door', x: 22.0, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
 
-  // Right Wing Outer: Class 12-B, 12-B1, 12-A (doorways along x = 26.5)
-  { id: 'door-12b', label: 'Class 12-B Door', x: 26.5, z: -8.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false },
-  { id: 'door-12b1', label: 'Class 12-B1 Door', x: 26.5, z: 2.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false },
-  { id: 'door-12a', label: 'Class 12-A Door', x: 26.5, z: 13.5, width: 3.0, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false },
+  // Right Wing outer classrooms open toward the east.
+  { id: 'door-12b-front', label: 'Class 12-B Front Door', x: 26.5, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b-back', label: 'Class 12-B Back Door', x: 26.5, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b1-front', label: 'Class 12-B1 Front Door', x: 26.5, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b1-back', label: 'Class 12-B1 Back Door', x: 26.5, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12a-front', label: 'Class 12-A Front Door', x: 26.5, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12a-back', label: 'Class 12-A Back Door', x: 26.5, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
 
   // Washrooms
   { id: 'door-bwash', label: 'Boys Washroom Door', x: -30.1, z: 24.0, width: 3.2, height: 3.4, axis: 'x', kind: 'wood', swingDir: 1, defaultOpen: false },
@@ -565,6 +583,7 @@ export const TEACHER_CONFIGS: TeacherConfig[] = [
       [-23.0, -16.5],
       [-23.0, 2.5],
       [-23.0, -16.5],
+      [-14.2, -16.5],
     ],
     spotLines: [
       'Apne mummy-papa ko kal school bulao!',

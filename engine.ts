@@ -45,6 +45,7 @@ import {
   createSchoolBus,
   createSchoolTowerPortico,
   createSlashArc,
+  createSingleLeafDoorModel,
   createSteelWaitingBench,
   createStudentModel,
   createTeacherModel,
@@ -208,6 +209,51 @@ export interface LoadProgress {
   percent: number;
   stage: string;
   detail: string;
+}
+
+export const PLAYER_COLLISION_RADIUS = 0.26;
+
+export function normalizeVirtualMove(x: number, z: number): { x: number; z: number } {
+  const inputX = Number.isFinite(x) ? x : 0;
+  const inputZ = Number.isFinite(z) ? z : 0;
+  const magnitude = Math.hypot(inputX, inputZ);
+  const scale = magnitude > 1 ? 1 / magnitude : 1;
+  return {
+    x: Math.max(-1, Math.min(1, inputX * scale)),
+    z: Math.max(-1, Math.min(1, inputZ * scale)),
+  };
+}
+
+export function movePlayerWithCollisions(
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  radius: number,
+  resolvePosition: (x: number, z: number) => { x: number; z: number },
+): { x: number; z: number } {
+  if (!Number.isFinite(dx) || !Number.isFinite(dz) || (dx === 0 && dz === 0)) return { x, z };
+  const maxStep = Math.max(radius * 0.5, 0.05);
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / maxStep));
+  const stepX = dx / steps;
+  const stepZ = dz / steps;
+  let nextX = x;
+  let nextZ = z;
+
+  for (let i = 0; i < steps; i++) {
+    if (stepX !== 0) {
+      const next = resolvePosition(nextX + stepX, nextZ);
+      nextX = next.x;
+      nextZ = next.z;
+    }
+    if (stepZ !== 0) {
+      const next = resolvePosition(nextX, nextZ + stepZ);
+      nextX = next.x;
+      nextZ = next.z;
+    }
+  }
+
+  return { x: nextX, z: nextZ };
 }
 
 export class BunkpurGameEngine {
@@ -1404,33 +1450,18 @@ export class BunkpurGameEngine {
     addWallSign(cgTex, -5.0, 4.35, -14.32, 3.8, 0.85, Math.PI, 0.72);
     addWallSign(cgTex, -5.0, 4.35, -13.68, 3.8, 0.85, 0, 0.72);
 
-    // Wooden doorway frames for all classrooms, offices & washrooms (no Side Entrance frame!)
-    const doorFrames: Array<[number, number, number, number]> = [
-      [-14.2, -19.0, 3.2, 0], // Principal Office
-      [12.85, -19.0, 3.2, 0], // Fees Counter
-      [-25.0, -8.5, 3.0, Math.PI / 2], // Class 10-A
-      [-25.0, 2.5, 3.0, Math.PI / 2],  // Class 10-B
-      [-25.0, 13.5, 3.0, Math.PI / 2], // Class 10-C
-      [22.0, -8.5, 3.0, Math.PI / 2],  // Class 12-D
-      [22.0, 2.5, 3.0, Math.PI / 2],   // Class 12-C
-      [22.0, 13.5, 3.0, Math.PI / 2],  // Class 12-A1
-      [26.5, -8.5, 3.0, Math.PI / 2],  // Class 12-B
-      [26.5, 2.5, 3.0, Math.PI / 2],   // Class 12-B1
-      [26.5, 13.5, 3.0, Math.PI / 2],  // Class 12-A
-      [-30.1, 24.0, 3.2, 0], // Boys Washroom
-      [-14.5, 24.0, 3.2, 0], // Girls Washroom
-    ];
-    doorFrames.forEach(([dx, dz, dw, ry]) => {
-      const df = createClassroomDoorFrame(dw, 3.4);
-      df.position.set(dx, 0, dz);
-      df.rotation.y = ry;
-      this.scene.add(df);
-    });
-
     // Interactive openable / closable doors & single Campus Gate
     this.doors = [];
     INTERACTIVE_DOORS.forEach((def) => {
-      const rig = createInteractiveDoorModel(def.width, def.height, def.kind);
+      if (def.kind !== 'campus_gate') {
+        const frame = createClassroomDoorFrame(def.width, def.height);
+        frame.position.set(def.x, 0, def.z);
+        frame.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
+        this.scene.add(frame);
+      }
+      const rig = def.classroomDoor
+        ? createSingleLeafDoorModel(def.width, def.height, def.hingeSide)
+        : createInteractiveDoorModel(def.width, def.height, def.kind);
       rig.root.position.set(def.x, 0, def.z);
       rig.root.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
       this.scene.add(rig.root);
@@ -2127,6 +2158,9 @@ export class BunkpurGameEngine {
   public startGame(lockPointer = true): void {
     this.audio.unlock();
     this.resetWorld();
+    this.virtualMove.x = 0;
+    this.virtualMove.z = 0;
+    this.virtualSprint = false;
     this.phase = 'playing';
     this.audio.playSchoolBell();
 
@@ -2172,6 +2206,9 @@ export class BunkpurGameEngine {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
     this.keys.clear();
+    this.virtualMove.x = 0;
+    this.virtualMove.z = 0;
+    this.virtualSprint = false;
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
     }
@@ -2315,8 +2352,9 @@ export class BunkpurGameEngine {
   }
 
   public setVirtualMove(x: number, z: number): void {
-    this.virtualMove.x = THREE.MathUtils.clamp(x, -1, 1);
-    this.virtualMove.z = THREE.MathUtils.clamp(z, -1, 1);
+    const move = normalizeVirtualMove(x, z);
+    this.virtualMove.x = move.x;
+    this.virtualMove.z = move.z;
   }
 
   public setVirtualLookDelta(dx: number, dy: number): void {
@@ -3118,10 +3156,19 @@ export class BunkpurGameEngine {
 
       moveDx = (fwdX * nf + rightX * nr) * speed * dt;
       moveDz = (fwdZ * nf + rightZ * nr) * speed * dt;
-      const resWall = resolveCircleCollisions(this.px + moveDx, this.pz + moveDz, 0.44, false);
-      const resDoor = this.resolveDoorCollisions(resWall.x, resWall.z, 0.44);
-      this.px = resDoor.x;
-      this.pz = resDoor.z;
+      const next = movePlayerWithCollisions(
+        this.px,
+        this.pz,
+        moveDx,
+        moveDz,
+        PLAYER_COLLISION_RADIUS,
+        (x, z) => {
+          const resWall = resolveCircleCollisions(x, z, PLAYER_COLLISION_RADIUS, false);
+          return this.resolveDoorCollisions(resWall.x, resWall.z, PLAYER_COLLISION_RADIUS);
+        },
+      );
+      this.px = next.x;
+      this.pz = next.z;
 
       this.bobPhase += dt * (this.sprinting ? 14 : this.crouching ? 6 : 9.5);
       this.walkAnimCycle += dt * (this.sprinting ? 13.5 : this.crouching ? 6.2 : 9.2);
