@@ -93,6 +93,7 @@ interface RuntimeTeacher {
   targetX: number;
   targetZ: number;
   stateTimer: number;
+  animationAccumulator: number;
   walkCycle: number;
   lastLineAt: number;
   stuckTimer: number;
@@ -161,6 +162,7 @@ interface SeatedClassmate {
   rig: StudentRig;
   phase: number;
   avatar: KitCharacterAvatar | null;
+  animationAccumulator: number;
 }
 
 const STUDENT_AVATARS: Record<CharacterGender, readonly KitAvatarId[]> = {
@@ -190,6 +192,9 @@ const _vec3 = new THREE.Vector3();
 const _vec3b = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
+const _viewProjection = new THREE.Matrix4();
+const _cameraFrustum = new THREE.Frustum();
+const _classmateBounds = new THREE.Sphere();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -671,7 +676,7 @@ export class BunkpurGameEngine {
     }
     this.renderer.shadowMap.needsUpdate = true;
 
-    // Real-time planar courtyard reflection: Max only (cuts draw calls nearly in half on Medium/Low!)
+    // Keep the full planar reflection in Max; use the fallback on lower quality settings.
     const useReflector = !this.isSoftwareGl && q === 'max';
     if (this.reflector) this.reflector.visible = useReflector;
     if (this.mirrorFallback) this.mirrorFallback.visible = !useReflector;
@@ -1700,6 +1705,7 @@ export class BunkpurGameEngine {
         targetX: cfg.waypoints[1 % cfg.waypoints.length][0],
         targetZ: cfg.waypoints[1 % cfg.waypoints.length][1],
         stateTimer: 0,
+        animationAccumulator: 0,
         walkCycle: Math.random() * 6,
         lastLineAt: -10,
         stuckTimer: 0,
@@ -1744,6 +1750,7 @@ export class BunkpurGameEngine {
     motion: KitAvatarMotion,
     dt = 0,
     timeScale = 1,
+    inView = true,
   ): void {
     const useKitAvatar = Boolean(teacher.avatar);
     teacher.rig.bodyRoot.visible = false;
@@ -1751,7 +1758,13 @@ export class BunkpurGameEngine {
       teacher.avatar.root.visible = useKitAvatar;
       if (useKitAvatar) {
         teacher.avatar.setMotion(motion, timeScale);
-        if (dt > 0) teacher.avatar.update(dt);
+        if (dt > 0) {
+          teacher.animationAccumulator += dt;
+          if (inView || teacher.animationAccumulator >= 0.1) {
+            teacher.avatar.update(teacher.animationAccumulator);
+            teacher.animationAccumulator = 0;
+          }
+        }
       }
     }
   }
@@ -1936,6 +1949,7 @@ export class BunkpurGameEngine {
         rig,
         phase: idx * 1.37,
         avatar: null,
+        animationAccumulator: 0,
       };
       this.seatedClassmates.push(classmate);
       const avatarId = STUDENT_AVATARS[entry.gender][idx % STUDENT_AVATARS[entry.gender].length];
@@ -2953,21 +2967,6 @@ export class BunkpurGameEngine {
       this.gateRight.rotation.y = ang;
     }
 
-    // Fast zero-overhead subtle breathing for all 38 seated Girls & Boys row classmates
-    for (let i = 0; i < this.seatedClassmates.length; i++) {
-      const c = this.seatedClassmates[i];
-      if (c.avatar) {
-        const dx = c.rig.root.position.x - this.px;
-        const dz = c.rig.root.position.z - this.pz;
-        if (dx * dx + dz * dz <= 38 * 38) c.avatar.update(dt);
-        continue;
-      }
-      const br = Math.sin(this.totalTime * 1.85 + c.phase);
-      c.rig.torso.rotation.x = 0.08 + br * 0.025;
-      c.rig.head.rotation.x = 0.03 - br * 0.018;
-      c.rig.head.rotation.y = Math.sin(this.totalTime * 0.55 + c.phase * 1.7) * 0.08;
-    }
-
     // Rotate pickups smoothly (in escape mode)
     if (this.mode === 'escape') {
       for (const p of this.pickups) {
@@ -3026,6 +3025,8 @@ export class BunkpurGameEngine {
       this.damageFlash = Math.max(0, this.damageFlash - dt * 1.5);
     }
 
+    this.updateSeatedClassmates(dt);
+
     if (this.captionTimer > 0) {
       this.captionTimer -= dt;
       if (this.captionTimer <= 0) {
@@ -3041,6 +3042,47 @@ export class BunkpurGameEngine {
     }
 
     this.scheduleNextTick();
+  }
+
+  private updateSeatedClassmates(dt: number): void {
+    this.refreshCameraFrustum();
+
+    for (let i = 0; i < this.seatedClassmates.length; i++) {
+      const classmate = this.seatedClassmates[i];
+      const inView = this.isPointInCameraView(
+        classmate.rig.root.position.x,
+        classmate.rig.root.position.y + 0.9,
+        classmate.rig.root.position.z,
+        1.25,
+      );
+      classmate.animationAccumulator += dt;
+      if (!inView && classmate.animationAccumulator < 0.1) continue;
+      const animationDt = classmate.animationAccumulator;
+      classmate.animationAccumulator = 0;
+
+      if (classmate.avatar) {
+        classmate.avatar.update(animationDt);
+        continue;
+      }
+
+      const breath = Math.sin(this.totalTime * 1.85 + classmate.phase);
+      classmate.rig.torso.rotation.x = 0.08 + breath * 0.025;
+      classmate.rig.head.rotation.x = 0.03 - breath * 0.018;
+      classmate.rig.head.rotation.y = Math.sin(this.totalTime * 0.55 + classmate.phase * 1.7) * 0.08;
+    }
+  }
+
+  private refreshCameraFrustum(): void {
+    this.camera.updateMatrixWorld();
+    _cameraFrustum.setFromProjectionMatrix(
+      _viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
+    );
+  }
+
+  private isPointInCameraView(x: number, y: number, z: number, radius: number): boolean {
+    _classmateBounds.center.set(x, y, z);
+    _classmateBounds.radius = radius;
+    return _cameraFrustum.intersectsSphere(_classmateBounds);
   }
 
   private updateTitleCamera(): void {
@@ -3377,6 +3419,7 @@ export class BunkpurGameEngine {
 
   private updateTeachers(dt: number, titleDemo: boolean): void {
     const halfFovCos = (deg: number) => Math.cos(THREE.MathUtils.degToRad(deg * 0.5));
+    this.refreshCameraFrustum();
 
     for (const t of this.teachers) {
       let seesPlayer = false;
@@ -3507,11 +3550,13 @@ export class BunkpurGameEngine {
           : t.state === 'chase'
             ? 'run'
             : 'walk';
+      const teacherInView = this.isPointInCameraView(t.x, 0.9, t.z, 1.65);
       this.setTeacherAvatarMotion(
         t,
         teacherMotion,
         dt,
         teacherMotion === 'run' ? t.cfg.chaseSpeed / 8.1 : teacherMotion === 'walk' ? spd / 5.1 : 1,
+        teacherInView,
       );
       // Realistic classroom teaching gestures (pointing at chalkboard / explaining to Girls & Boys rows!)
       if (teachingAtBoard) {

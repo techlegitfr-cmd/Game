@@ -616,7 +616,9 @@ export default function App() {
 
   return (
     <div
-      className="relative h-[100dvh] w-screen overflow-hidden bg-[#070b12] text-slate-100 select-none"
+      className={`relative h-[100dvh] w-screen overflow-hidden bg-[#070b12] text-slate-100 select-none ${
+        stage === 'intro' ? 'menu-touch-scroll' : 'game-touch-lock'
+      }`}
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Dedicated isolated WebGL canvas container (initialized on Start Game) */}
@@ -737,7 +739,7 @@ export default function App() {
         };
 
         return (
-          <div className="pointer-events-auto absolute inset-0 z-20 flex flex-col justify-between overflow-y-auto md:flex-row md:items-stretch md:overflow-hidden">
+          <div className="menu-scroll pointer-events-auto absolute inset-0 z-20 flex flex-col justify-between overflow-y-auto overflow-x-hidden md:flex-row md:items-stretch">
             {/* Light clean atmospheric scrim for crystal clear menu text readability */}
             <div
               aria-hidden="true"
@@ -808,7 +810,7 @@ export default function App() {
               ) : (
                 <div
                   id="menu-side-panel"
-                  className="mt-5 flex max-h-[62vh] w-full max-w-[320px] flex-col overflow-y-auto pr-1 md:my-4 md:max-h-[calc(100dvh-290px)]"
+                  className="menu-scroll mt-5 flex max-h-[62vh] w-full max-w-[320px] flex-col overflow-y-auto pr-1 md:my-4 md:max-h-[calc(100dvh-290px)]"
                 >
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/12">
                     <button
