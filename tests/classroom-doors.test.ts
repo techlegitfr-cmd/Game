@@ -72,9 +72,9 @@ test('classroom door model has one inward-hinged leaf', () => {
 
 test('classroom door wood uses the shared albedo, normal, and roughness textures', () => {
   const woodTextures = {
-    woodDesk: new THREE.Texture(),
-    woodDeskNormal: new THREE.Texture(),
-    woodDeskRough: new THREE.Texture(),
+    woodDesk: new THREE.CanvasTexture(null!),
+    woodDeskNormal: new THREE.CanvasTexture(null!),
+    woodDeskRough: new THREE.CanvasTexture(null!),
   };
   const door = createSingleLeafDoorModel(2.4, 3.2, -1, woodTextures);
   const materials = door.leftPivot.children
