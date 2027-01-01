@@ -132,7 +132,7 @@ export class KitCharacterAvatar {
 
     if (withDynamicCloth) {
       this.uniformTieMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xb91c1c,
+        color: 0x173b6d,
         roughness: 0.48,
         clearcoat: 0.2,
         side: THREE.DoubleSide,

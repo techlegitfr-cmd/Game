@@ -48,7 +48,7 @@ function damp(cur: number, target: number, lambda: number, dt: number): number {
 export function updateHumanoidAnimation(rig: ArticulatedHumanoid, p: AnimParams): void {
   const { action, cycle, actionTime, actionDur, time, dt } = p;
   const u = actionDur > 0.0001 ? Math.min(1, Math.max(0, actionTime / actionDur)) : 0;
-  const k = Math.min(26, action === 'walk' || action === 'run' || action === 'idle' || action === 'sit' || action === 'crouch' ? 14 : 24);
+  const k = Math.min(26, action === 'walk' || action === 'run' || action === 'idle' || action === 'sit' || action === 'write' || action === 'read' || action === 'chat' || action === 'raiseHand' || action === 'crouch' ? 14 : 24);
 
   // Default target pose (natural relaxed standing height: hips at y = 0.9)
   let bodyY = 0;
@@ -207,6 +207,78 @@ export function updateHumanoidAnimation(rig: ArticulatedHumanoid, p: AnimParams)
       rArmZ = -0.12;
       lElbowX = -0.92;
       rElbowX = -0.92;
+      break;
+    }
+
+    case 'write': {
+      const s = Math.sin(cycle * 2.4);
+      hipsY = 0.56;
+      torsoRotX = 0.06;
+      headRotX += 0.14 + Math.abs(s) * 0.035;
+      lLegX = -1.52;
+      rLegX = -1.52;
+      lKneeX = 1.48;
+      rKneeX = 1.48;
+      lArmX = -0.62;
+      rArmX = -0.78 + s * 0.08;
+      lArmZ = 0.12;
+      rArmZ = -0.12;
+      lElbowX = -0.9;
+      rElbowX = -0.78 + Math.abs(s) * 0.08;
+      break;
+    }
+
+    case 'read': {
+      hipsY = 0.56;
+      torsoRotX = 0.12;
+      headRotX += 0.2 + Math.sin(cycle) * 0.025;
+      lLegX = -1.52;
+      rLegX = -1.52;
+      lKneeX = 1.48;
+      rKneeX = 1.48;
+      lArmX = -0.74;
+      rArmX = -0.74;
+      lArmZ = 0.18;
+      rArmZ = -0.18;
+      lElbowX = -0.72;
+      rElbowX = -0.72;
+      break;
+    }
+
+    case 'chat': {
+      const s = Math.sin(cycle);
+      hipsY = 0.56;
+      hipsRotY = s * 0.025;
+      torsoRotX = 0.07;
+      headRotX += Math.sin(cycle * 1.7) * 0.06;
+      headRotY += s * 0.28;
+      lLegX = -1.52;
+      rLegX = -1.52;
+      lKneeX = 1.48;
+      rKneeX = 1.48;
+      lArmX = -0.64;
+      rArmX = -0.4 + Math.max(0, s) * 0.12;
+      lArmZ = 0.12;
+      rArmZ = -0.12 - Math.max(0, s) * 0.08;
+      lElbowX = -0.9;
+      rElbowX = -0.55;
+      break;
+    }
+
+    case 'raiseHand': {
+      hipsY = 0.56;
+      torsoRotX = 0.08;
+      headRotX += -0.08;
+      lLegX = -1.52;
+      rLegX = -1.52;
+      lKneeX = 1.48;
+      rKneeX = 1.48;
+      lArmX = -0.68;
+      rArmX = -2.35 + Math.sin(cycle) * 0.04;
+      lArmZ = 0.12;
+      rArmZ = -0.16;
+      lElbowX = -0.9;
+      rElbowX = -0.16;
       break;
     }
 

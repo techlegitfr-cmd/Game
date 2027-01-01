@@ -654,7 +654,7 @@ function createMainSignSet(): { albedo: HTMLCanvasElement; emissive: HTMLCanvasE
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 30px "Barlow Condensed", sans-serif';
-    ctx.fillText('NO ESCAPE ZONE  ·  COLLECT 3 KEYS TO OPEN GATE', 512, 214);
+    ctx.fillText('OPEN WORLD  ·  EXPLORE, TALK & TAKE OPTIONAL TASKS', 512, 214);
     return c;
   };
   return { albedo: draw(false), emissive: draw(true) };
@@ -666,35 +666,34 @@ function createChalkboardCanvas(): HTMLCanvasElement {
   c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#1b382b';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 1024, 512);
 
   const grad = ctx.createRadialGradient(512, 256, 50, 512, 256, 500);
-  grad.addColorStop(0, 'rgba(255,255,255,0.09)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(148,163,184,0.12)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  ctx.strokeStyle = '#d91e2a';
+  ctx.strokeStyle = '#475569';
   ctx.lineWidth = 26;
   ctx.strokeRect(13, 13, 998, 486);
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.fillStyle = '#173b6d';
   ctx.font = '700 56px "Barlow Condensed", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('HUS HUS HUS ! — CLASS 10-B', 512, 108);
+  ctx.fillText('TODAY\'S LESSON · CLASS NOTES', 512, 108);
 
   ctx.textAlign = 'left';
   ctx.font = '600 36px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = '#fde047';
-  ctx.fillText('1. Homework: 100 Pages (Tomorrow!)', 92, 198);
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
-  ctx.fillText('2. Mobile / Tiffin noise = CONFISCATED', 92, 265);
-  ctx.fillText('3. Umakant Sir is patrolling Campus Gate...', 92, 332);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillText('1. Read the example and write the key steps.', 92, 198);
+  ctx.fillText('2. Discuss the answer with your desk partner.', 92, 265);
+  ctx.fillText('3. Raise your hand if you need help.', 92, 332);
 
-  ctx.fillStyle = '#fb7185';
-  ctx.font = '800 46px "Barlow Condensed", sans-serif';
-  ctx.fillText('TIP: PRESS E ON DOORS TO OPEN / CLOSE!', 92, 420);
+  ctx.fillStyle = '#2563eb';
+  ctx.font = '800 42px "Barlow Condensed", sans-serif';
+  ctx.fillText('PRACTICE · PARTICIPATE · LEARN', 92, 420);
 
   return c;
 }

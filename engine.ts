@@ -7,19 +7,26 @@ import { MemeAudioEngine } from './audio';
 import { ClothSim } from './cloth';
 import {
   CLASS_BENCHES,
+  CLASSROOMS,
+  CLASSROOM_FLOOR_LEVELS,
   FIGHT_ARENA,
   FIGHT_OPPONENTS,
+  EXPLORE_ZONES,
+  FLOOR_STAIRS,
   GATE_POS,
-  INITIAL_PICKUPS,
   INTERACTIVE_DOORS,
   LOCKERS,
   MAP_WALLS,
+  OPEN_WORLD_BUILDINGS,
+  OPEN_WORLD_ROADS,
   PLAYER_SPAWN,
   SEATS,
-  EXPLORE_ZONES,
   TEACHER_CONFIGS,
+  TEACHER_TASKS,
+  UPPER_FLOOR_Y,
   WALL_HEIGHT,
   getSpawnPoint,
+  getFloorChangeAtStairs,
   getTeacherInterrogation,
   getZoneLabel,
   hasLineOfSight,
@@ -38,10 +45,8 @@ import {
   createComputerDeskModel,
   createGateModel,
   createInteractiveDoorModel,
-  createKeyModel,
   createLockerModel,
   createReceptionSofa,
-  createSamosaModel,
   createSchoolBus,
   createSchoolTowerPortico,
   createSlashArc,
@@ -49,7 +54,6 @@ import {
   createSteelWaitingBench,
   createStudentModel,
   createTeacherModel,
-  createTiffinModel,
 } from './models';
 import { TextureLibrary, createTextureLibrary } from './textures';
 import {
@@ -60,6 +64,7 @@ import {
   DamagePopup,
   FightHudState,
   FightOpponentId,
+  FloorLevel,
   GameMode,
   GamePhase,
   GraphicsQuality,
@@ -68,11 +73,12 @@ import {
   InterrogationState,
   LockerDef,
   MemeCaption,
-  PickupDef,
   SeatDef,
   SpawnRoomId,
   TeacherConfig,
+  TeacherConversation,
   TeacherRole,
+  TeacherTaskDef,
 } from './types';
 import {
   CampusParticleSystem,
@@ -101,31 +107,13 @@ interface RuntimeTeacher {
   lastCheckZ: number;
 }
 
-interface RuntimePickup {
-  def: PickupDef;
-  mesh: THREE.Group;
-  collected: boolean;
-  bobOffset: number;
-}
-
 interface RuntimeDoor {
   def: InteractiveDoorDef;
   leftPivot: THREE.Group;
   rightPivot: THREE.Group;
   isOpen: boolean;
   openAmount: number;
-}
-
-interface ThrownTiffin {
-  mesh: THREE.Group;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  clanged: boolean;
-  life: number;
+  floorLevel: FloorLevel;
 }
 
 interface SoundRing {
@@ -161,6 +149,8 @@ interface SeatedClassmate {
   seatId: string;
   roomId: string;
   gender: CharacterGender;
+  floorLevel: FloorLevel;
+  homeFloorLevel: FloorLevel;
   rig: StudentRig;
   phase: number;
   avatar: KitCharacterAvatar | null;
@@ -170,24 +160,10 @@ interface SeatedClassmate {
   lunchWaypoint: number;
   lunchDelay: number;
   lunchWait: number;
+  activity: 'write' | 'read' | 'chat' | 'raiseHand';
 }
 
 const SCHOOL_BELL_INTERVAL = 5 * 60;
-
-const STUDENT_AVATARS: Record<CharacterGender, readonly KitAvatarId[]> = {
-  male: ['arjun', 'rohan', 'kabir'],
-  female: ['ananya', 'meera', 'zoya'],
-};
-
-const TEACHER_AVATARS: Record<TeacherRole, KitAvatarId> = {
-  coordinator: 'arjun',
-  principal: 'kabir',
-  sports: 'rohan',
-  maths: 'kabir',
-  hindi: 'meera',
-  canteen: 'arjun',
-  durgesh: 'rohan',
-};
 
 function kitMotionFor(action: AnimAction): KitAvatarMotion {
   return action === 'walk' || action === 'run' || action === 'sit' ? action : 'idle';
@@ -324,8 +300,6 @@ export class BunkpurGameEngine {
   private avatarRequestId = 0;
   private avatarLoadWarnings = new Set<KitAvatarId>();
   private seatedClassmates: SeatedClassmate[] = [];
-  private pickups: RuntimePickup[] = [];
-  private thrownTiffins: ThrownTiffin[] = [];
   private soundRings: SoundRing[] = [];
   private slashEffects: SlashVfx[] = [];
   private lockers: LockerDef[] = LOCKERS;
@@ -338,6 +312,7 @@ export class BunkpurGameEngine {
   private phase: GamePhase = 'title';
   private px = PLAYER_SPAWN.x;
   private pz = PLAYER_SPAWN.z;
+  private floorLevel: FloorLevel = 0;
   private pyaw = PLAYER_SPAWN.yaw;
   private playerMeshYaw = PLAYER_SPAWN.yaw + Math.PI; // rig local +Z forward
   private ppitch = 0;
@@ -348,9 +323,9 @@ export class BunkpurGameEngine {
   private noiseLevel = 0;
   private elapsedSec = 0;
   private score = 0;
-  private keysCollected = 0;
-  private samosasCollected = 0;
-  private tiffinsHeld = 1;
+  private teacherConversation: TeacherConversation | null = null;
+  private activeTask: (TeacherTaskDef & { teacherName: string; teacherRole: TeacherRole }) | null = null;
+  private completedTeacherTasks = new Set<TeacherRole>();
   private crouching = false;
   private sprinting = false;
   private seatedOn: SeatDef | null = null;
@@ -428,8 +403,6 @@ export class BunkpurGameEngine {
   private strikes = 0;
   private readonly maxStrikes = 3;
   private discoveredZones = new Set<string>();
-  private allZonesExplored = false;
-  private victoryDismissed = false;
   private bestTimeSec: number | null = null;
   private bestScore = 0;
 
@@ -573,7 +546,6 @@ export class BunkpurGameEngine {
 
     this.setupLighting();
     this.buildCampus();
-    this.buildPickups();
     this.buildTeachers();
     this.buildPlayerRig();
     this.buildSeatedClassmates();
@@ -621,7 +593,7 @@ export class BunkpurGameEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createTextureLibrary(maxAniso);
 
-    if (!(await report(46, 'Booting GPU Particles', 'Dust motes & hot samosa steam'))) return false;
+    if (!(await report(46, 'Booting GPU Particles', 'Ambient dust & schoolyard atmosphere'))) return false;
     this.particles = new CampusParticleSystem(this.textures.particleGlow, this.textures.particleSteam);
     this.scene.add(this.particles.group);
 
@@ -631,14 +603,12 @@ export class BunkpurGameEngine {
     if (!(await report(70, 'Constructing School Building', 'Enclosed wings, Left & Right galis & planar mirror'))) return false;
     this.buildCampus();
 
-    if (!(await report(80, 'Placing Campus Items', '3 Bonus Keys, 8 Samosas & 6 Steel Tiffins'))) return false;
-    this.buildPickups();
-
+    if (!(await report(80, 'Building Open World', 'Road grid, neighborhood blocks & school grounds'))) return false;
     onProgress({ percent: 84, stage: 'Loading 3D Kit Characters', detail: 'Preparing all six textured characters and animations' });
-    await KitCharacterAvatar.preloadAll();
+    await KitCharacterAvatar.preload(['arjun', 'ananya']);
     if (this.disposed) return false;
 
-    if (!(await report(88, 'Deploying Faculty & Students', '7 teachers, student rig & seated classmates'))) return false;
+    if (!(await report(88, 'Deploying Faculty & Students', 'Classroom teachers, students & player rig'))) return false;
     this.buildTeachers();
     this.buildPlayerRig();
     this.buildSeatedClassmates();
@@ -813,9 +783,9 @@ export class BunkpurGameEngine {
       if (!essential) this.secondaryLights.push(l);
     };
     // Entrance Block (School Entrance, Principal Office, Fees Counter)
-    addRoomLight(-14.2, 4.1, -23.0, 0xfff8ed, 14, 16, true); // Principal Office (Key 1)
+    addRoomLight(-14.2, 4.1, -23.0, 0xfff8ed, 14, 16, true); // Principal Office
     addRoomLight(-1.0, 4.1, -23.0, 0xf2f7ff, 15, 18, true); // School Entrance Foyer
-    addRoomLight(12.2, 4.1, -23.0, 0xfff8ed, 14, 16, true); // Fees Counter (Key 2)
+    addRoomLight(12.2, 4.1, -23.0, 0xfff8ed, 14, 16, true); // Fees Counter
 
     // Main North Horizontal Corridor
     addRoomLight(-14.0, 4.1, -16.5, 0xf2f7ff, 13, 18, false);
@@ -833,7 +803,7 @@ export class BunkpurGameEngine {
     addRoomLight(24.2, 4.1, 2.5, 0xf2f7ff, 14, 18, true);
     addRoomLight(24.2, 4.1, 13.5, 0xf2f7ff, 12, 18, false);
     addRoomLight(16.5, 4.1, -8.5, 0xfff8ed, 14, 16, false); // Class 12-D
-    addRoomLight(16.5, 4.1, 2.5, 0xfff8ed, 16, 17, true); // Class 12-C (Key 3)
+    addRoomLight(16.5, 4.1, 2.5, 0xfff8ed, 16, 17, true); // Class 12-C
     addRoomLight(16.5, 4.1, 13.5, 0xfff8ed, 14, 16, false); // Class 12-A1
     addRoomLight(32.0, 4.1, -8.5, 0xfff8ed, 14, 16, false); // Class 12-B
     addRoomLight(32.0, 4.1, 2.5, 0xfff8ed, 14, 16, false); // Class 12-B1
@@ -855,10 +825,10 @@ export class BunkpurGameEngine {
   private buildCampus(): void {
     // Extended sunlit green lawn surrounding the entire school campus (clean cutouts so ZERO green ever appears under indoor tiles or courtyard!)
     const lawnShape = new THREE.Shape();
-    lawnShape.moveTo(-140, -140);
-    lawnShape.lineTo(140, -140);
-    lawnShape.lineTo(140, 140);
-    lawnShape.lineTo(-140, 140);
+    lawnShape.moveTo(-220, -220);
+    lawnShape.lineTo(220, -220);
+    lawnShape.lineTo(220, 220);
+    lawnShape.lineTo(-220, 220);
     lawnShape.closePath();
 
     // Hole for main campus & building block (world x ∈ [-38.0, 38.0], z ∈ [-41.0, 34.4] -> shape y = -z)
@@ -879,21 +849,7 @@ export class BunkpurGameEngine {
     outerGround.receiveShadow = true;
     this.scene.add(outerGround);
 
-    // Sunlit dry asphalt Freedom Road leading NORTH out the Main Gate (z = -41..-117)
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.6, 76),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x3a404a,
-        roughness: 0.78,
-        metalness: 0.05,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.65,
-      }),
-    );
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, -0.015, -79.0);
-    road.receiveShadow = true;
-    this.scene.add(road);
+    this.buildOpenWorldDistrict();
 
     // Polished Indoor Marble Checkerboard Floor Material (used strictly on indoor wings & corridors!)
     const indoorFloorMat = new THREE.MeshPhysicalMaterial({
@@ -924,6 +880,15 @@ export class BunkpurGameEngine {
     // Tiled Washroom Floors (cool light-blue for Boys, soft rose-ceramic for Girls)
     addFloorSlab(-36.2, 24.0, -25.0, 34.2, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.08 }));
     addFloorSlab(-20.0, 24.0, -9.0, 34.2, new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.35, metalness: 0.08 }));
+
+    // The second storey follows the same classroom wings and corridor footprint.
+    addFloorSlab(-21.2, -27.2, 19.2, -19.0, indoorFloorMat, UPPER_FLOOR_Y);
+    addFloorSlab(-36.2, -19.0, 37.7, -14.0, indoorFloorMat, UPPER_FLOOR_Y);
+    addFloorSlab(-36.2, -14.0, -21.0, 19.0, indoorFloorMat, UPPER_FLOOR_Y);
+    addFloorSlab(11.0, -14.0, 37.7, 19.0, indoorFloorMat, UPPER_FLOOR_Y);
+    addFloorSlab(-36.2, 19.0, -9.0, 24.0, indoorFloorMat, UPPER_FLOOR_Y);
+    addFloorSlab(-36.2, 24.0, -25.0, 34.2, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.08 }), UPPER_FLOOR_Y);
+    addFloorSlab(-20.0, 24.0, -9.0, 34.2, new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.35, metalness: 0.08 }), UPPER_FLOOR_Y);
 
     // Solid side ground apron for non-floor corners inside outer perimeter
     const courtyardMat = new THREE.MeshPhysicalMaterial({
@@ -1067,6 +1032,7 @@ export class BunkpurGameEngine {
     const spikeMatrices: THREE.Matrix4[] = [];
 
     MAP_WALLS.forEach((w) => {
+      if (w.id.startsWith('city:')) return;
       if (w.kind === 'solid' || w.kind === 'pillar') {
         const isOuter = w.id.startsWith('outer-') || w.id.startsWith('south-');
         const mat = w.kind === 'pillar' ? pillarMat : isOuter ? outerWallMat : schoolWallMat;
@@ -1213,12 +1179,49 @@ export class BunkpurGameEngine {
       }
     });
 
+    MAP_WALLS.forEach((w) => {
+      if (
+        w.id.startsWith('city:') ||
+        w.kind === 'bars' ||
+        w.kind === 'fence' ||
+        w.kind === 'low_desk' ||
+        w.kind === 'counter' ||
+        w.kind === 'pc_desk' ||
+        Math.abs(w.x) > 40 ||
+        Math.abs(w.z) > 38
+      ) return;
+
+      const baseY = (w.y ?? 0) + UPPER_FLOOR_Y;
+      if (w.kind === 'solid' || w.kind === 'pillar') {
+        const isOuter = w.id.startsWith('outer-') || w.id.startsWith('south-');
+        const mat = w.kind === 'pillar' ? pillarMat : isOuter ? outerWallMat : schoolWallMat;
+        const upperWall = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), mat);
+        upperWall.position.set(w.x, baseY + w.h * 0.5, w.z);
+        upperWall.castShadow = true;
+        upperWall.receiveShadow = true;
+        this.scene.add(upperWall);
+      } else if (w.kind === 'glass_wall') {
+        const upperGlass = createClassroomGlassWall(w.w, w.d, w.h);
+        upperGlass.position.set(w.x, baseY, w.z);
+        this.scene.add(upperGlass);
+      } else if (w.kind === 'open_window_wall') {
+        const upperWindow = createOpenWindowWall(w.w, w.d, w.h, 3, w.shutterDir ?? -1);
+        upperWindow.position.set(w.x, baseY, w.z);
+        this.scene.add(upperWindow);
+      }
+    });
+
     // Render all rotated 3-seater wooden school benches across every expanded classroom!
     CLASS_BENCHES.forEach((b) => {
       const bench = createBenchModel(this.textures, b.width);
       bench.position.set(b.x, 0, b.z);
       bench.rotation.y = b.rotY;
       this.scene.add(bench);
+
+      const upperBench = createBenchModel(this.textures, b.width);
+      upperBench.position.set(b.x, UPPER_FLOOR_Y, b.z);
+      upperBench.rotation.y = b.rotY;
+      this.scene.add(upperBench);
     });
 
     // === GPU INSTANCED IRON BARS & SPIKES ===
@@ -1253,6 +1256,17 @@ export class BunkpurGameEngine {
     addRoof(-36.4, -14.0, -21.0, 19.2); // Left Wing (Class 10-A/B/C + Left Corridor)
     addRoof(11.0, -14.0, 37.9, 19.3);   // Right Wing (Class 12 double wing + East Corridor)
     addRoof(-36.4, 19.0, -8.8, 34.3);   // South-West Wing (Side Entrance Hall + Boys & Girls Washrooms)
+    const addUpperRoof = (x1: number, z1: number, x2: number, z2: number) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1, 0.28, z2 - z1), roofMat);
+      slab.position.set((x1 + x2) * 0.5, UPPER_FLOOR_Y + WALL_HEIGHT + 0.14, (z1 + z2) * 0.5);
+      slab.receiveShadow = true;
+      this.scene.add(slab);
+    };
+    addUpperRoof(-21.3, -27.3, 19.3, -19.0);
+    addUpperRoof(-36.4, -19.3, 37.9, -14.0);
+    addUpperRoof(-36.4, -14.0, -21.0, 19.2);
+    addUpperRoof(11.0, -14.0, 37.9, 19.3);
+    addUpperRoof(-36.4, 19.0, -8.8, 34.3);
 
     // Warm crisp classroom ceiling lights so every human face & Girls/Boys row is brightly lit!
     const roomLights: Array<[number, number, number]> = [
@@ -1266,6 +1280,11 @@ export class BunkpurGameEngine {
       pl.position.set(lx, WALL_HEIGHT - 0.5, lz);
       this.scene.add(pl);
       this.secondaryLights.push(pl);
+
+      const upperLight = new THREE.PointLight(0xfff5e4, intensity * 0.72, 22, 1.4);
+      upperLight.position.set(lx, UPPER_FLOOR_Y + WALL_HEIGHT - 0.5, lz);
+      this.scene.add(upperLight);
+      this.secondaryLights.push(upperLight);
     });
 
     // High-poly spinning ceiling fans in every classroom, office, corridor & washroom hall
@@ -1282,6 +1301,37 @@ export class BunkpurGameEngine {
       fan.group.position.set(fx, WALL_HEIGHT, fz);
       this.scene.add(fan.group);
       this.fans.push(fan.blades);
+
+      const upperFan = createCeilingFanModel();
+      upperFan.group.position.set(fx, UPPER_FLOOR_Y + WALL_HEIGHT, fz);
+      this.scene.add(upperFan.group);
+      this.fans.push(upperFan.blades);
+    });
+
+    const stairMat = new THREE.MeshPhysicalMaterial({ color: 0xb9c2cf, roughness: 0.38, metalness: 0.62 });
+    const stairRailMat = new THREE.MeshPhysicalMaterial({ color: 0x374151, roughness: 0.28, metalness: 0.88 });
+    FLOOR_STAIRS.forEach(({ x, z }) => {
+      const stepCount = 16;
+      const rise = UPPER_FLOOR_Y / stepCount;
+      const tread = 0.55;
+      for (let i = 0; i < stepCount; i++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(2.2, rise, tread), stairMat);
+        step.position.set(x, (i + 0.5) * rise, z - ((stepCount - 1) * tread) / 2 + i * tread);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        this.scene.add(step);
+      }
+      for (const side of [-1, 1]) {
+        for (let i = 0; i <= stepCount; i += 4) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.82, 0.075), stairRailMat);
+          post.position.set(x + side * 1.08, i * rise + 0.48, z - ((stepCount - 1) * tread) / 2 + i * tread);
+          this.scene.add(post);
+        }
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, stepCount * tread), stairRailMat);
+        rail.position.set(x + side * 1.08, UPPER_FLOOR_Y * 0.55 + 0.75, z);
+        rail.rotation.x = -Math.atan2(UPPER_FLOOR_Y, stepCount * tread);
+        this.scene.add(rail);
+      }
     });
 
     // Washroom Sink Counters & Wall Mirrors (Boys & Girls Washrooms)
@@ -1312,57 +1362,6 @@ export class BunkpurGameEngine {
     };
     buildWashroomFixtures(-30.5, 0x38bdf8); // Boys Washroom
     buildWashroomFixtures(-14.5, 0xf472b6); // Girls Washroom
-
-    // === MULTI-STORY UPPER FACADE & CORNICE OVER ENTRANCE & WINGS ===
-    const upperFacadeMat = new THREE.MeshStandardMaterial({
-      map: this.textures.upperFacade,
-      normalMap: this.textures.upperFacadeNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughnessMap: this.textures.upperFacadeRough,
-      roughness: 1.0,
-      metalness: 0.08,
-      emissive: 0xffffff,
-      emissiveMap: this.textures.upperFacadeEmissive,
-      emissiveIntensity: 1.35,
-    });
-    const parapetMat = new THREE.MeshStandardMaterial({
-      map: this.textures.parapetWall,
-      normalMap: this.textures.parapetNormal,
-      roughness: 0.72,
-      metalness: 0.04,
-    });
-    const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.7 });
-    const redTrimMat = new THREE.MeshPhysicalMaterial({ color: 0xd91e2a, roughness: 0.44, clearcoat: 0.35 });
-
-    const addUpperBlock = (x1: number, z1: number, x2: number, z2: number, h = 5.4) => {
-      const cx = (x1 + x2) * 0.5;
-      const cz = (z1 + z2) * 0.5;
-      const w = x2 - x1;
-      const d = z2 - z1;
-      const upper = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        [upperFacadeMat, upperFacadeMat, whiteTrimMat, whiteTrimMat, upperFacadeMat, upperFacadeMat],
-      );
-      upper.position.set(cx, WALL_HEIGHT + h * 0.5 + 0.28, cz);
-      upper.castShadow = true;
-      upper.receiveShadow = true;
-      this.scene.add(upper);
-
-      const par = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.4, 1.0, d + 0.4),
-        [parapetMat, parapetMat, whiteTrimMat, whiteTrimMat, parapetMat, parapetMat],
-      );
-      par.position.set(cx, WALL_HEIGHT + h + 0.78, cz);
-      this.scene.add(par);
-
-      const corn = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.24, d + 0.8), redTrimMat);
-      corn.position.set(cx, WALL_HEIGHT + h + 1.34, cz);
-      this.scene.add(corn);
-    };
-    addUpperBlock(-21.2, -27.2, 19.2, -19.0, 5.6); // Front School Entrance Block
-    addUpperBlock(-36.2, -19.0, -21.0, 19.0, 4.6); // West Class 10 Wing
-    addUpperBlock(11.0, -19.0, 37.7, 19.0, 4.6);   // East Class 12 Wing
-    addUpperBlock(-36.2, 19.0, -9.0, 34.2, 3.8);   // South-West Washroom Block
 
     // Grand Central Portico over North School Entrance (facing North out to Main Gate!)
     const portico = createSchoolTowerPortico();
@@ -1450,16 +1449,28 @@ export class BunkpurGameEngine {
     addWallSign(this.textures.signClass12B, 26.18, 4.0, -8.5, 3.0, 0.74, -Math.PI / 2, 0.58);
     addWallSign(this.textures.signClass12B1, 26.18, 4.0, 2.5, 3.0, 0.74, -Math.PI / 2, 0.58);
     addWallSign(this.textures.signClass12A, 26.18, 4.0, 13.5, 3.0, 0.74, -Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass10A, -24.68, UPPER_FLOOR_Y + 4.0, -8.5, 3.0, 0.74, Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass10B, -24.68, UPPER_FLOOR_Y + 4.0, 2.5, 3.0, 0.74, Math.PI / 2, 0.68);
+    addWallSign(this.textures.signClass10C, -24.68, UPPER_FLOOR_Y + 4.0, 13.5, 3.0, 0.74, Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass12D, 22.32, UPPER_FLOOR_Y + 4.0, -8.5, 3.0, 0.74, Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass12C, 22.32, UPPER_FLOOR_Y + 4.0, 2.5, 3.0, 0.74, Math.PI / 2, 0.68);
+    addWallSign(this.textures.signClass12A1, 22.32, UPPER_FLOOR_Y + 4.0, 13.5, 3.0, 0.74, Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass12B, 26.18, UPPER_FLOOR_Y + 4.0, -8.5, 3.0, 0.74, -Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass12B1, 26.18, UPPER_FLOOR_Y + 4.0, 2.5, 3.0, 0.74, -Math.PI / 2, 0.58);
+    addWallSign(this.textures.signClass12A, 26.18, UPPER_FLOOR_Y + 4.0, 13.5, 3.0, 0.74, -Math.PI / 2, 0.58);
 
     // Bottom-Left Wing: Boys Washroom & Girls Washroom (former Side Entrance board removed & walled off!)
     addWallSign(this.textures.signBoysWashroom, -30.1, 4.0, 23.68, 3.2, 0.74, Math.PI, 0.7);
     addWallSign(this.textures.signGirlsWashroom, -14.5, 4.0, 23.68, 3.2, 0.74, Math.PI, 0.7);
 
-    // Wide Chalkboards on the NORTH wall of ALL 9 classrooms right beside each Steel Almirah, facing South (+Z) at all 30 seats!
+    // Whiteboards on the north wall face every seat on both classroom floors.
     [-14.0, -3.0, 8.0].forEach((zWall) => {
       addWallSign(this.textures.chalkboard, -30.2, 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24); // Class 10-A/B/C
       addWallSign(this.textures.chalkboard, 16.8, 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24);  // Class 12-D/C/A1
       addWallSign(this.textures.chalkboard, 31.6, 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24);  // Class 12-B/B1/A
+      addWallSign(this.textures.chalkboard, -30.2, UPPER_FLOOR_Y + 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24);
+      addWallSign(this.textures.chalkboard, 16.8, UPPER_FLOOR_Y + 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24);
+      addWallSign(this.textures.chalkboard, 31.6, UPPER_FLOOR_Y + 2.35, zWall + 0.30, 5.8, 2.35, 0, 0.24);
     });
     // Floating corridor poster near Fees Counter removed to eliminate visual glitch.
 
@@ -1493,7 +1504,13 @@ export class BunkpurGameEngine {
         this.scene.add(frame);
       }
       const rig = def.classroomDoor
-        ? createSingleLeafDoorModel(def.width, def.height, def.hingeSide, this.textures)
+        ? createSingleLeafDoorModel(
+            def.width,
+            def.height,
+            def.hingeSide,
+            this.textures,
+            def.label.replace(/ (Front|Back) Door$/, ''),
+          )
         : createInteractiveDoorModel(def.width, def.height, def.kind, this.textures);
       rig.root.position.set(def.x, 0, def.z);
       rig.root.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
@@ -1509,6 +1526,36 @@ export class BunkpurGameEngine {
         rightPivot: rig.rightPivot,
         isOpen,
         openAmount,
+        floorLevel: 0,
+      });
+    });
+    INTERACTIVE_DOORS.filter((def) => def.classroomDoor).forEach((def) => {
+      const frame = createClassroomDoorFrame(def.width, def.height);
+      frame.position.set(def.x, UPPER_FLOOR_Y, def.z);
+      frame.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
+      this.scene.add(frame);
+
+      const rig = createSingleLeafDoorModel(
+        def.width,
+        def.height,
+        def.hingeSide,
+        this.textures,
+        def.label.replace(/ (Front|Back) Door$/, ''),
+      );
+      rig.root.position.set(def.x, UPPER_FLOOR_Y, def.z);
+      rig.root.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
+      this.scene.add(rig.root);
+      const openAmount = def.defaultOpen ? 1 : 0;
+      const maxAngle = Math.PI * 0.54;
+      rig.leftPivot.rotation.y = def.swingDir * maxAngle * openAmount;
+      rig.rightPivot.rotation.y = -def.swingDir * maxAngle * openAmount;
+      this.doors.push({
+        def,
+        leftPivot: rig.leftPivot,
+        rightPivot: rig.rightPivot,
+        isOpen: Boolean(def.defaultOpen),
+        openAmount,
+        floorLevel: 1,
       });
     });
 
@@ -1583,6 +1630,217 @@ export class BunkpurGameEngine {
 
     // === GPU INSTANCED HIGH-POLY TREES & SHRUBS (strictly outside campus!) ===
     this.buildInstancedFoliage();
+  }
+
+  private buildOpenWorldDistrict(): void {
+    const asphaltCanvas = document.createElement('canvas');
+    asphaltCanvas.width = 512;
+    asphaltCanvas.height = 512;
+    const ctx = asphaltCanvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to create the road surface texture canvas.');
+    ctx.fillStyle = '#34383d';
+    ctx.fillRect(0, 0, 512, 512);
+
+    let seed = 0x7a31d245;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let i = 0; i < 3600; i++) {
+      const tone = random() > 0.52 ? 94 : 39;
+      const alpha = 0.035 + random() * 0.13;
+      ctx.fillStyle = `rgba(${tone}, ${tone + 3}, ${tone + 7}, ${alpha})`;
+      const radius = 0.4 + random() * 2.2;
+      ctx.beginPath();
+      ctx.ellipse(random() * 512, random() * 512, radius * 1.7, radius, random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 16; i++) {
+      const x = random() * 512;
+      const y = random() * 512;
+      ctx.strokeStyle = 'rgba(20, 23, 27, 0.2)';
+      ctx.lineWidth = 0.8 + random() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (random() - 0.5) * 36, y + 6 + random() * 22);
+      ctx.stroke();
+    }
+
+    const asphalt = new THREE.CanvasTexture(asphaltCanvas);
+    asphalt.colorSpace = THREE.SRGBColorSpace;
+    asphalt.wrapS = THREE.RepeatWrapping;
+    asphalt.wrapT = THREE.RepeatWrapping;
+    asphalt.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x9a9b95, roughness: 0.94 });
+    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xf0c84b });
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xd7d8d1 });
+    const markingGeometry = new THREE.BoxGeometry(2.8, 0.026, 0.14);
+    const laneMatrices: THREE.Matrix4[] = [];
+    const edgeMatrices: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    const addGroundRect = (x: number, z: number, w: number, d: number, material: THREE.Material, y: number) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    };
+
+    for (const road of OPEN_WORLD_ROADS) {
+      const dx = road.x2 - road.x1;
+      const dz = road.z2 - road.z1;
+      const length = Math.hypot(dx, dz);
+      const ux = dx / length;
+      const uz = dz / length;
+      const isHorizontal = Math.abs(dx) >= Math.abs(dz);
+      const w = isHorizontal ? length : road.width;
+      const d = isHorizontal ? road.width : length;
+      const map = asphalt.clone();
+      map.repeat.set(w / 18, d / 18);
+      map.needsUpdate = true;
+      const roadMaterial = new THREE.MeshStandardMaterial({
+        map,
+        color: 0xffffff,
+        roughness: 0.94,
+        metalness: 0.02,
+      });
+      addGroundRect((road.x1 + road.x2) * 0.5, (road.z1 + road.z2) * 0.5, w, d, roadMaterial, -0.025);
+
+      const sidewalkOffset = road.width * 0.5 + 1.25;
+      const sideX = -uz * sidewalkOffset;
+      const sideZ = ux * sidewalkOffset;
+      for (const side of [-1, 1]) {
+        addGroundRect(
+          (road.x1 + road.x2) * 0.5 + sideX * side,
+          (road.z1 + road.z2) * 0.5 + sideZ * side,
+          isHorizontal ? length : 2.5,
+          isHorizontal ? 2.5 : length,
+          sidewalkMat,
+          -0.03,
+        );
+      }
+
+      const yaw = Math.atan2(ux, uz);
+      for (let along = 6; along < length - 3; along += 10) {
+        const x = road.x1 + ux * along;
+        const z = road.z1 + uz * along;
+        for (const lateral of [-0.16, 0.16]) {
+          dummy.position.set(x - uz * lateral, -0.006, z + ux * lateral);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          laneMatrices.push(dummy.matrix.clone());
+        }
+        for (const lateral of [-road.width * 0.27, road.width * 0.27]) {
+          dummy.position.set(x - uz * lateral, -0.006, z + ux * lateral);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.scale.set(0.62, 1, 1);
+          dummy.updateMatrix();
+          edgeMatrices.push(dummy.matrix.clone());
+        }
+      }
+    }
+
+    const addInstancedMarkings = (matrices: THREE.Matrix4[], material: THREE.Material) => {
+      if (matrices.length === 0) return;
+      const mesh = new THREE.InstancedMesh(markingGeometry, material, matrices.length);
+      matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+    };
+    addInstancedMarkings(laneMatrices, yellowMat);
+    addInstancedMarkings(edgeMatrices, whiteMat);
+
+    const zebraGeometry = new THREE.BoxGeometry(3.8, 0.03, 0.48);
+    const zebra = new THREE.InstancedMesh(zebraGeometry, whiteMat, 8);
+    for (let i = 0; i < 8; i++) {
+      dummy.position.set(-4.4 + i * 1.25, -0.004, -43.0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      zebra.setMatrixAt(i, dummy.matrix);
+    }
+    zebra.instanceMatrix.needsUpdate = true;
+    this.scene.add(zebra);
+
+    const buildingGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const buildingMaterial = new THREE.MeshStandardMaterial({
+      map: this.textures.outerWall,
+      roughness: 0.9,
+      metalness: 0.01,
+    });
+    const buildings = new THREE.InstancedMesh(buildingGeometry, buildingMaterial, OPEN_WORLD_BUILDINGS.length);
+    const roofs = new THREE.InstancedMesh(
+      buildingGeometry,
+      new THREE.MeshStandardMaterial({ color: 0x514b46, roughness: 0.94 }),
+      OPEN_WORLD_BUILDINGS.length,
+    );
+    const doors = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.15, 2.0, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x5b3b2b, roughness: 0.74 }),
+      OPEN_WORLD_BUILDINGS.length,
+    );
+    const windowMatrices: THREE.Matrix4[] = [];
+
+    OPEN_WORLD_BUILDINGS.forEach((building, index) => {
+      dummy.position.set(building.x, building.h * 0.5, building.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(building.w, building.h, building.d);
+      dummy.updateMatrix();
+      buildings.setMatrixAt(index, dummy.matrix);
+      _color.setHex(building.color);
+      buildings.setColorAt(index, _color);
+
+      dummy.position.set(building.x, building.h + 0.2, building.z);
+      dummy.scale.set(building.w + 0.7, 0.38, building.d + 0.7);
+      dummy.updateMatrix();
+      roofs.setMatrixAt(index, dummy.matrix);
+
+      dummy.position.set(building.x, 1.05, building.z + building.d * 0.5 + 0.06);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      doors.setMatrixAt(index, dummy.matrix);
+
+      const floorCount = Math.max(1, Math.floor((building.h - 1) / 3.1));
+      for (let floor = 0; floor < floorCount; floor++) {
+        const y = 2.0 + floor * 2.7;
+        if (y + 0.45 > building.h - 0.5) continue;
+        for (const side of [-1, 1]) {
+          for (const fraction of [-0.29, 0, 0.29]) {
+            dummy.position.set(
+              building.x + building.w * fraction,
+              y,
+              building.z + side * (building.d * 0.5 + 0.07),
+            );
+            dummy.rotation.set(0, side < 0 ? Math.PI : 0, 0);
+            dummy.scale.set(1.2, 0.9, 0.07);
+            dummy.updateMatrix();
+            windowMatrices.push(dummy.matrix.clone());
+          }
+        }
+      }
+    });
+    buildings.instanceMatrix.needsUpdate = true;
+    roofs.instanceMatrix.needsUpdate = true;
+    doors.instanceMatrix.needsUpdate = true;
+    buildings.computeBoundingSphere();
+    roofs.computeBoundingSphere();
+    doors.computeBoundingSphere();
+    const windows = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x8db6c3, emissive: 0x263e48, roughness: 0.32, metalness: 0.16 }),
+      windowMatrices.length,
+    );
+    windowMatrices.forEach((matrix, index) => windows.setMatrixAt(index, matrix));
+    windows.instanceMatrix.needsUpdate = true;
+    windows.computeBoundingSphere();
+    for (const mesh of [buildings, roofs, doors, windows]) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
   }
 
   private buildInstancedFoliage(): void {
@@ -1745,28 +2003,6 @@ export class BunkpurGameEngine {
     this.scene.add(grass);
   }
 
-  private buildPickups(): void {
-    this.pickups.forEach((p) => this.scene.remove(p.mesh));
-    this.pickups = [];
-
-    INITIAL_PICKUPS.forEach((def, idx) => {
-      const mesh =
-        def.kind === 'key'
-          ? createKeyModel()
-          : def.kind === 'samosa'
-            ? createSamosaModel()
-            : createTiffinModel();
-      mesh.position.set(def.x, def.y, def.z);
-      this.scene.add(mesh);
-      this.pickups.push({
-        def,
-        mesh,
-        collected: false,
-        bobOffset: idx * 0.9,
-      });
-    });
-  }
-
   private buildTeachers(): void {
     this.teachers.forEach((t) => {
       t.avatar?.dispose();
@@ -1774,17 +2010,54 @@ export class BunkpurGameEngine {
     });
     this.teachers = [];
 
-    TEACHER_CONFIGS.forEach((cfg) => {
+    const teachingTemplates = TEACHER_CONFIGS.filter((cfg) => cfg.duty === 'teach');
+    const classroomTeachers = CLASSROOMS.flatMap((room, roomIndex) =>
+      CLASSROOM_FLOOR_LEVELS.map((floorLevel) => {
+        const template = teachingTemplates[roomIndex % teachingTemplates.length];
+        return {
+          ...template,
+          id: `teacher-${room.id}-floor-${floorLevel + 1}`,
+          name: `${template.name} · ${room.label}`,
+          title: `Teaching · ${room.label}`,
+          floorLevel,
+          waypoints: [[room.x, room.z] as [number, number]],
+        };
+      }),
+    );
+    const configs = [
+      ...TEACHER_CONFIGS.filter((cfg) => cfg.duty === 'round').map((cfg) => ({ ...cfg, floorLevel: 0 as const })),
+      ...classroomTeachers,
+    ];
+
+    configs.forEach((cfg) => {
       const rig = createTeacherModel(
         cfg.role,
         this.textures.contactShadow,
         cfg.visionRange,
         cfg.visionAngleDeg,
       );
-      rig.bodyRoot.visible = false;
+      rig.bodyRoot.visible = true;
+      if (cfg.duty === 'teach') {
+        rig.weaponPivot.clear();
+        const marker = new THREE.Group();
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.018, 0.34, 8),
+          new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42 }),
+        );
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, -0.02, 0.16);
+        const cap = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.02, 0.02, 0.05, 8),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48 }),
+        );
+        cap.rotation.x = Math.PI / 2;
+        cap.position.set(0, -0.02, 0.36);
+        marker.add(barrel, cap);
+        rig.weaponPivot.add(marker);
+      }
       const [sx, sz] = cfg.waypoints[0];
       const initYaw = cfg.teachYaw ?? 0;
-      rig.root.position.set(sx, 0, sz);
+      rig.root.position.set(sx, (cfg.floorLevel ?? 0) * UPPER_FLOOR_Y, sz);
       rig.root.rotation.y = initYaw;
       this.scene.add(rig.root);
 
@@ -1808,36 +2081,7 @@ export class BunkpurGameEngine {
         lastCheckZ: sz,
       };
       this.teachers.push(teacher);
-      this.loadTeacherAvatar(teacher);
     });
-  }
-
-  private loadTeacherAvatar(teacher: RuntimeTeacher): void {
-    const avatarId = TEACHER_AVATARS[teacher.cfg.role];
-    const scale =
-      teacher.cfg.role === 'principal' || teacher.cfg.role === 'coordinator' || teacher.cfg.role === 'durgesh'
-        ? 1.06
-        : teacher.cfg.role === 'hindi'
-          ? 0.98
-          : 1;
-
-    teacher.rig.root.updateMatrixWorld(true);
-    teacher.rig.root.attach(teacher.rig.alertLight);
-
-    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale, true)
-      .then((avatar) => {
-        if (this.disposed || !this.teachers.includes(teacher)) {
-          avatar.dispose();
-          return;
-        }
-        teacher.avatar = avatar;
-        avatar.setCastShadows(!this.isSoftwareGl && this.quality !== 'low');
-        teacher.rig.root.add(avatar.root);
-        const rightHand = avatar.findBone('Bip01 R Hand');
-        if (rightHand) rightHand.add(teacher.rig.weaponPivot.clone(true));
-        this.setTeacherAvatarMotion(teacher, 'idle');
-      })
-      .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
   }
 
   private setTeacherAvatarMotion(
@@ -1848,7 +2092,7 @@ export class BunkpurGameEngine {
     inView = true,
   ): void {
     const useKitAvatar = Boolean(teacher.avatar);
-    teacher.rig.bodyRoot.visible = false;
+    teacher.rig.bodyRoot.visible = !useKitAvatar;
     if (teacher.avatar) {
       teacher.avatar.root.visible = useKitAvatar;
       if (useKitAvatar) {
@@ -1873,16 +2117,16 @@ export class BunkpurGameEngine {
     this.playerRig = createStudentModel(this.textures.contactShadow, {
       gender: this.playerGender,
       backpackColor: isFemale ? 0xdb2777 : 0xb91c1c,
-      tieColor: 0xd91e2a,
+      tieColor: 0x173b6d,
       ribbonColor: isFemale ? 0xf43f5e : 0x1d4ed8,
       hairStyle: isFemale ? 'ponytail' : 'short',
       scale: isFemale ? 0.94 : 0.96,
       withBackpack: true,
       castShadows: this.quality !== 'low',
-      withDynamicCloth: false,
+      withDynamicCloth: true,
     });
     this.playerRig.bodyRoot.visible = false;
-    this.playerRig.root.position.set(this.px, 0, this.pz);
+    this.playerRig.root.position.set(this.px, this.floorLevel * UPPER_FLOOR_Y, this.pz);
     this.playerRig.root.rotation.y = this.playerMeshYaw;
     this.playerRig.root.visible = this.cameraMode === 'third' || this.mode === 'fight';
     this.scene.add(this.playerRig.root);
@@ -1941,139 +2185,62 @@ export class BunkpurGameEngine {
     this.seatedClassmates = [];
 
     const skinPalette = [0xe4b18c, 0xd9a076, 0xc98d63, 0xe8ba97, 0xd0946a];
-    const ribbonPalette = [0xd91e2a, 0x2563eb, 0xdb2777, 0xf59e0b, 0x7c3aed];
-    const tiePalette = [0xd91e2a, 0x1e40af, 0x047857, 0xb45309];
+    const activities: SeatedClassmate['activity'][] = ['write', 'read', 'chat', 'raiseHand'];
+    let idx = 0;
 
-    // Populate live GIRLS ROW & BOYS ROW inside ALL 9 classrooms from the floor plan!
-    const seatAssignments: Array<{ id: string; gender: CharacterGender }> = [
-      // Class 10-B (Spawn Room — 6 Girls + 6 Boys = 12 live classmates + 18 open seats!)
-      { id: 'seat-bench-10b-g1-1', gender: 'female' },
-      { id: 'seat-bench-10b-g1-3', gender: 'female' },
-      { id: 'seat-bench-10b-g2-2', gender: 'female' },
-      { id: 'seat-bench-10b-g3-1', gender: 'female' },
-      { id: 'seat-bench-10b-g4-2', gender: 'female' },
-      { id: 'seat-bench-10b-g5-1', gender: 'female' },
-      { id: 'seat-bench-10b-b1-1', gender: 'male' },
-      { id: 'seat-bench-10b-b1-3', gender: 'male' },
-      { id: 'seat-bench-10b-b2-2', gender: 'male' },
-      { id: 'seat-bench-10b-b3-3', gender: 'male' },
-      { id: 'seat-bench-10b-b4-1', gender: 'male' },
-      { id: 'seat-bench-10b-b5-2', gender: 'male' },
+    for (const floorLevel of CLASSROOM_FLOOR_LEVELS) {
+      for (const room of CLASSROOMS) {
+        const roomSeats = this.seats.filter((seat) => seat.id.split('-')[2] === room.id);
+        const assignments = [
+          ...roomSeats.filter((seat) => seat.rowType === 'girls').slice(0, 3).map((seat) => ({ seat, gender: 'female' as const })),
+          ...roomSeats.filter((seat) => seat.rowType === 'boys').slice(0, 3).map((seat) => ({ seat, gender: 'male' as const })),
+        ];
 
-      // Class 10-A (3 Girls + 3 Boys)
-      { id: 'seat-bench-10a-g1-2', gender: 'female' },
-      { id: 'seat-bench-10a-g3-1', gender: 'female' },
-      { id: 'seat-bench-10a-g4-3', gender: 'female' },
-      { id: 'seat-bench-10a-b1-1', gender: 'male' },
-      { id: 'seat-bench-10a-b2-3', gender: 'male' },
-      { id: 'seat-bench-10a-b4-2', gender: 'male' },
-
-      // Class 10-C (2 Girls + 2 Boys)
-      { id: 'seat-bench-10c-g2-1', gender: 'female' },
-      { id: 'seat-bench-10c-g4-3', gender: 'female' },
-      { id: 'seat-bench-10c-b2-2', gender: 'male' },
-      { id: 'seat-bench-10c-b4-1', gender: 'male' },
-
-      // Class 12-D (2 Girls + 2 Boys)
-      { id: 'seat-bench-12d-g1-2', gender: 'female' },
-      { id: 'seat-bench-12d-g3-1', gender: 'female' },
-      { id: 'seat-bench-12d-b1-3', gender: 'male' },
-      { id: 'seat-bench-12d-b3-2', gender: 'male' },
-
-      // Class 12-C (3 Girls + 3 Boys)
-      { id: 'seat-bench-12c-g1-1', gender: 'female' },
-      { id: 'seat-bench-12c-g2-3', gender: 'female' },
-      { id: 'seat-bench-12c-g4-2', gender: 'female' },
-      { id: 'seat-bench-12c-b1-2', gender: 'male' },
-      { id: 'seat-bench-12c-b3-1', gender: 'male' },
-      { id: 'seat-bench-12c-b4-3', gender: 'male' },
-
-      // Class 12-A1 (2 Girls + 2 Boys)
-      { id: 'seat-bench-12a1-g1-1', gender: 'female' },
-      { id: 'seat-bench-12a1-g3-2', gender: 'female' },
-      { id: 'seat-bench-12a1-b2-1', gender: 'male' },
-      { id: 'seat-bench-12a1-b4-3', gender: 'male' },
-
-      // Class 12-B (2 Girls + 2 Boys)
-      { id: 'seat-bench-12b-g1-2', gender: 'female' },
-      { id: 'seat-bench-12b-g3-1', gender: 'female' },
-      { id: 'seat-bench-12b-b1-3', gender: 'male' },
-      { id: 'seat-bench-12b-b3-2', gender: 'male' },
-
-      // Class 12-B1 (2 Girls + 2 Boys)
-      { id: 'seat-bench-12b1-g2-2', gender: 'female' },
-      { id: 'seat-bench-12b1-g4-1', gender: 'female' },
-      { id: 'seat-bench-12b1-b1-1', gender: 'male' },
-      { id: 'seat-bench-12b1-b3-3', gender: 'male' },
-
-      // Class 12-A (2 Girls + 2 Boys)
-      { id: 'seat-bench-12a-g1-3', gender: 'female' },
-      { id: 'seat-bench-12a-g3-2', gender: 'female' },
-      { id: 'seat-bench-12a-b2-2', gender: 'male' },
-      { id: 'seat-bench-12a-b4-1', gender: 'male' },
-    ];
-
-    seatAssignments.forEach((entry, idx) => {
-      const seat = this.seats.find((s) => s.id === entry.id);
-      if (!seat) return;
-      const isFemale = entry.gender === 'female';
-      const rig = createStudentModel(this.textures.contactShadow, {
-        gender: entry.gender,
-        skinTone: skinPalette[idx % skinPalette.length],
-        ribbonColor: ribbonPalette[idx % ribbonPalette.length],
-        tieColor: tiePalette[idx % tiePalette.length],
-        hairStyle: isFemale ? (idx % 2 === 0 ? 'ponytail' : 'twin') : 'short',
-        scale: isFemale ? 0.91 : 0.93,
-        withBackpack: false,
-        castShadows: false, // smooth FPS with 38+ live human classmates!
-      });
-      rig.bodyRoot.visible = false;
-      rig.root.position.set(seat.x, 0, seat.z);
-      rig.root.rotation.y = seat.faceYaw;
-      updateHumanoidAnimation(rig, {
-        action: 'sit',
-        cycle: 0,
-        actionTime: 0,
-        actionDur: 0,
-        time: idx * 1.1,
-        dt: 1.0,
-      });
-      this.scene.add(rig.root);
-      const classmate: SeatedClassmate = {
-        seatId: seat.id,
-        roomId: seat.id.split('-')[2],
-        gender: entry.gender,
-        rig,
-        phase: idx * 1.37,
-        avatar: null,
-        animationAccumulator: 0,
-        lunchState: 'class',
-        lunchPath: [],
-        lunchWaypoint: 0,
-        lunchDelay: 0,
-        lunchWait: 0,
-      };
-      this.seatedClassmates.push(classmate);
-      const avatarId = STUDENT_AVATARS[entry.gender][idx % STUDENT_AVATARS[entry.gender].length];
-      void KitCharacterAvatar.load(avatarId, false, isFemale ? 0.91 : 0.93)
-        .then((avatar) => {
-          if (this.disposed || !this.seatedClassmates.includes(classmate)) {
-            avatar.dispose();
-            return;
-          }
-          classmate.avatar = avatar;
-          avatar.setCastShadows(false);
-          rig.root.add(avatar.root);
-          avatar.setMotion(
-            classmate.lunchState === 'to-restroom' || classmate.lunchState === 'returning'
-              ? 'walk'
-              : 'sit',
-            0.86 + (idx % 5) * 0.04,
-          );
-          avatar.update(idx * 0.12);
-        })
-        .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
-    });
+        for (const { seat, gender } of assignments) {
+          const isFemale = gender === 'female';
+          const rig = createStudentModel(this.textures.contactShadow, {
+            gender,
+            skinTone: skinPalette[idx % skinPalette.length],
+            ribbonColor: 0x173b6d,
+            tieColor: 0x173b6d,
+            hairStyle: isFemale ? (idx % 2 === 0 ? 'ponytail' : 'twin') : 'short',
+            scale: isFemale ? 0.91 : 0.93,
+            withBackpack: false,
+            castShadows: false,
+          });
+          rig.bodyRoot.visible = true;
+          rig.root.position.set(seat.x, floorLevel * UPPER_FLOOR_Y, seat.z);
+          rig.root.rotation.y = seat.faceYaw;
+          updateHumanoidAnimation(rig, {
+            action: 'sit',
+            cycle: 0,
+            actionTime: 0,
+            actionDur: 0,
+            time: idx * 1.1,
+            dt: 1,
+          });
+          this.scene.add(rig.root);
+          this.seatedClassmates.push({
+            seatId: seat.id,
+            roomId: room.id,
+            gender,
+            floorLevel,
+            homeFloorLevel: floorLevel,
+            rig,
+            phase: idx * 1.37,
+            avatar: null,
+            animationAccumulator: 0,
+            lunchState: 'class',
+            lunchPath: [],
+            lunchWaypoint: 0,
+            lunchDelay: 0,
+            lunchWait: 0,
+            activity: activities[idx % activities.length],
+          });
+          idx += 1;
+        }
+      }
+    }
   }
 
   private buildFightArena(): void {
@@ -2191,6 +2358,7 @@ export class BunkpurGameEngine {
       this.hiddenLocker = null;
       this.px = sp.x;
       this.pz = sp.z;
+      this.floorLevel = 0;
       this.pyaw = sp.yaw;
       this.playerMeshYaw = sp.yaw + Math.PI;
       this.camSmoothPos.set(this.px, 2.45, this.pz + 3.2);
@@ -2268,9 +2436,6 @@ export class BunkpurGameEngine {
     this.teachers.forEach((t) => {
       t.rig.root.visible = !isFight;
     });
-    this.pickups.forEach((p) => {
-      p.mesh.visible = !isFight && !p.collected;
-    });
     if (this.fightTeacherRig) {
       this.fightTeacherRig.root.visible = isFight;
     }
@@ -2294,14 +2459,10 @@ export class BunkpurGameEngine {
     }
 
     this.applyModeVisibility();
-    this.showCaption(
-      'HUS HUS HUS !',
-      'Class bunk karo aur saara school explore karo! Teacher pakde toh sahi reason do.',
-      'info',
-    );
+    this.showCaption('FREE ROAM', 'Explore the school and neighborhood, talk to teachers, or take an optional task.', 'info');
     this.audio.speakHindi(
-      'हुस हुस हुस में आपका स्वागत है! आज भागना नहीं है, क्लास बंक करके पूरा स्कूल घूमना है। टीचर पकड़ें तो सही वजह बताना!',
-      'Class bunk karo aur poora school explore karo! Teacher pakde toh sahi reason do!',
+      'स्कूल और आसपास की जगह घूमो, टीचर्स से बात करो या कोई वैकल्पिक काम चुनो।',
+      'School aur neighborhood explore karo, teachers se baat karo ya optional task lo.',
       'narrator',
       true,
     );
@@ -2325,6 +2486,32 @@ export class BunkpurGameEngine {
     this.pushHudSnapshot(true);
   }
 
+  public closeTeacherConversation(): void {
+    if (!this.teacherConversation) return;
+    this.teacherConversation = null;
+    this.pushHudSnapshot(true);
+    if (this.phase === 'playing' && this.mode === 'escape') this.requestPointerLock();
+  }
+
+  public acceptTeacherTask(): void {
+    const conversation = this.teacherConversation;
+    if (!conversation || conversation.taskState !== 'available') return;
+    this.activeTask = {
+      ...conversation.task,
+      teacherName: conversation.teacherName,
+      teacherRole: conversation.teacherRole,
+    };
+    this.showCaption('OPTIONAL TASK', `${conversation.task.title} — ${conversation.task.targetZone}`, 'info');
+    this.closeTeacherConversation();
+  }
+
+  public challengeConversationTeacher(): void {
+    const role = this.teacherConversation?.teacherRole;
+    if (!role) return;
+    this.teacherConversation = null;
+    this.setMode('fight', role);
+  }
+
   public pauseGame(): void {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
@@ -2333,19 +2520,6 @@ export class BunkpurGameEngine {
     this.virtualSprint = false;
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
-    }
-    this.pushHudSnapshot(true);
-  }
-
-  public continueExploring(): void {
-    if (this.phase !== 'victory') return;
-    this.audio.unlock();
-    this.victoryDismissed = true;
-    this.phase = 'playing';
-    this.catchGraceTimer = 3.5;
-    this.showCaption('BUNK MASTER', 'Enjoy roaming the campus! Keep exploring & dodge teachers.', 'info');
-    if (this.mode === 'escape') {
-      this.requestPointerLock();
     }
     this.pushHudSnapshot(true);
   }
@@ -2419,12 +2593,13 @@ export class BunkpurGameEngine {
         this.hiddenLocker = null;
         this.px = sp.x;
         this.pz = sp.z;
+        this.floorLevel = 0;
         this.pyaw = sp.yaw;
         this.playerMeshYaw = sp.yaw + Math.PI;
         this.camSmoothPos.set(this.px, 2.45, this.pz + 3.4);
         this.camLookTarget.set(this.px, 1.35, this.pz);
         if (this.playerRig) {
-          this.playerRig.root.position.set(this.px, 0, this.pz);
+            this.playerRig.root.position.set(this.px, 0, this.pz);
           this.playerRig.root.rotation.y = this.playerMeshYaw;
           this.playerRig.root.visible = this.cameraMode === 'third';
         }
@@ -2552,12 +2727,11 @@ export class BunkpurGameEngine {
     this.applyManualLookDelta(dx, dy, 0.0055, 0.004, 0.75);
   }
 
-  public triggerVirtualAction(action: 'crouch' | 'sprint' | 'interact' | 'throw', down = true): void {
+  public triggerVirtualAction(action: 'crouch' | 'sprint' | 'interact', down = true): void {
     if (this.phase !== 'playing') return;
     if (action === 'crouch' && down) this.crouching = !this.crouching;
     if (action === 'sprint') this.virtualSprint = down;
     if (action === 'interact' && down) this.handleInteract();
-    if (action === 'throw' && down) this.throwTiffin();
   }
 
   public triggerMemeTestSound(): void {
@@ -2573,7 +2747,7 @@ export class BunkpurGameEngine {
       this.audio.speakHindi('ओए भागो मत! ग्राउंड के दस चक्कर लगाओ!', 'Oye bhago mat! Ground ke das chakkar lagao!', 'sports', true);
     } else {
       this.audio.playMetalPipe();
-      this.showCaption('BONK!', 'Steel Tiffin gir gaya!', 'meme');
+      this.showCaption('METAL PIPE SFX', 'Sound test only — no items are needed in Free Roam.', 'meme');
       this.audio.speakHindi('कैंटीन के अंदर बर्तन किसने गिरा दिया?', 'Canteen ke andar bartan kisne gira diya?', 'canteen', true);
     }
   }
@@ -2582,6 +2756,7 @@ export class BunkpurGameEngine {
     const sp = this.spawnRoom ? getSpawnPoint(this.spawnRoom) : PLAYER_SPAWN;
     this.px = sp.x;
     this.pz = sp.z;
+    this.floorLevel = 0;
     this.pyaw = sp.yaw;
     this.playerMeshYaw = sp.yaw + Math.PI;
     this.ppitch = 0;
@@ -2592,9 +2767,9 @@ export class BunkpurGameEngine {
     this.noiseLevel = 0;
     this.elapsedSec = 0;
     this.score = 0;
-    this.keysCollected = 0;
-    this.samosasCollected = 0;
-    this.tiffinsHeld = 1;
+    this.teacherConversation = null;
+    this.activeTask = null;
+    this.completedTeacherTasks.clear();
     this.crouching = false;
     this.sprinting = false;
     this.seatedOn = null;
@@ -2628,8 +2803,6 @@ export class BunkpurGameEngine {
     if (EXPLORE_ZONES.includes(startZone)) {
       this.discoveredZones.add(startZone);
     }
-    this.allZonesExplored = false;
-    this.victoryDismissed = false;
     this.shakeAmp = 0;
     this.damageFlash = 0;
     this.bellTimer = SCHOOL_BELL_INTERVAL;
@@ -2650,8 +2823,6 @@ export class BunkpurGameEngine {
     this.fightBlocking = false;
     this.fightPopups = [];
 
-    this.thrownTiffins.forEach((t) => this.scene.remove(t.mesh));
-    this.thrownTiffins = [];
     this.soundRings.forEach((r) => {
       this.scene.remove(r.mesh);
       r.mesh.geometry.dispose();
@@ -2673,10 +2844,9 @@ export class BunkpurGameEngine {
       this.fightTeacherRig = null;
     }
 
-    this.buildPickups();
     this.buildTeachers();
     if (this.playerRig) {
-      this.playerRig.root.position.set(this.px, 0, this.pz);
+      this.playerRig.root.position.set(this.px, this.floorLevel * UPPER_FLOOR_Y, this.pz);
       this.playerRig.root.rotation.y = this.playerMeshYaw;
       this.playerRig.root.visible = this.cameraMode === 'third' || this.mode === 'fight';
     }
@@ -2701,6 +2871,11 @@ export class BunkpurGameEngine {
       e.preventDefault();
     }
     this.keys.add(code);
+
+    if (code === 'Escape' && this.teacherConversation) {
+      this.closeTeacherConversation();
+      return;
+    }
 
     if (code === 'Escape' || code === 'KeyP') {
       if (this.phase === 'playing') this.pauseGame();
@@ -2732,8 +2907,6 @@ export class BunkpurGameEngine {
       this.crouching = !this.crouching;
     } else if (code === 'KeyE') {
       this.handleInteract();
-    } else if (code === 'KeyF') {
-      this.throwTiffin();
     } else if (code === 'KeyV') {
       this.toggleCameraMode();
     }
@@ -2753,10 +2926,6 @@ export class BunkpurGameEngine {
       if (this.fightResult !== 'fighting') return;
       if (e.button === 0) this.startPlayerFightAttack('jab');
       else if (e.button === 2) this.startPlayerFightAttack('heavy');
-      return;
-    }
-    if (e.button === 2) {
-      this.throwTiffin();
       return;
     }
     if (document.pointerLockElement !== this.renderer.domElement) {
@@ -2792,6 +2961,7 @@ export class BunkpurGameEngine {
   }
 
   private getNearestLocker(maxDist = 2.1): LockerDef | null {
+    if (this.floorLevel !== 0) return null;
     let best: LockerDef | null = null;
     let bestD = maxDist;
     for (const l of this.lockers) {
@@ -2809,7 +2979,9 @@ export class BunkpurGameEngine {
     let bestD = maxDist;
     for (const s of this.seats) {
       // Skip seats occupied by classmate NPCs
-      const occupied = this.seatedClassmates.some((c) => c.seatId === s.id);
+      const occupied = this.seatedClassmates.some(
+        (c) => c.floorLevel === this.floorLevel && c.seatId === s.id,
+      );
       if (occupied) continue;
       const d = Math.hypot(this.px - s.x, this.pz - s.z);
       if (d < bestD) {
@@ -2824,6 +2996,7 @@ export class BunkpurGameEngine {
     let best: RuntimeDoor | null = null;
     let bestD = maxDist;
     for (const d of this.doors) {
+      if (d.floorLevel !== this.floorLevel) continue;
       const dist = Math.hypot(this.px - d.def.x, this.pz - d.def.z);
       if (dist < bestD) {
         bestD = dist;
@@ -2838,6 +3011,7 @@ export class BunkpurGameEngine {
     let nz = z;
     for (let i = 0; i < this.doors.length; i++) {
       const d = this.doors[i];
+      if (d.floorLevel !== this.floorLevel) continue;
       if (d.openAmount >= 0.45) continue;
       const halfX = d.def.axis === 'x' ? d.def.width * 0.5 : 0.16;
       const halfZ = d.def.axis === 'z' ? d.def.width * 0.5 : 0.16;
@@ -2872,6 +3046,7 @@ export class BunkpurGameEngine {
     const dz = bz - az;
     for (let i = 0; i < this.doors.length; i++) {
       const d = this.doors[i];
+      if (d.floorLevel !== this.floorLevel) continue;
       if (d.openAmount >= 0.45) continue;
       const halfX = d.def.axis === 'x' ? d.def.width * 0.5 : 0.14;
       const halfZ = d.def.axis === 'z' ? d.def.width * 0.5 : 0.14;
@@ -2917,6 +3092,11 @@ export class BunkpurGameEngine {
   }
 
   private handleInteract(): void {
+    if (this.teacherConversation) {
+      this.closeTeacherConversation();
+      return;
+    }
+
     if (this.hiddenLocker) {
       this.px = this.preHidePos.x;
       this.pz = this.preHidePos.z;
@@ -2930,6 +3110,28 @@ export class BunkpurGameEngine {
     if (this.seatedOn) {
       this.standUpFromSeat();
       this.showCaption('CLASSROOM', 'Stood up from the bench.', 'info');
+      return;
+    }
+
+    const nextFloor = getFloorChangeAtStairs(this.px, this.pz, this.floorLevel);
+    if (nextFloor !== null) {
+      this.floorLevel = nextFloor;
+      const floorY = this.floorLevel * UPPER_FLOOR_Y;
+      if (this.playerRig) this.playerRig.root.position.y = floorY;
+      this.camSmoothPos.y = floorY + 2.45;
+      this.camLookTarget.y = floorY + 1.35;
+      this.showCaption(
+        this.floorLevel === 0 ? 'GROUND FLOOR' : 'FIRST FLOOR',
+        this.floorLevel === 0 ? 'You are back on the ground floor.' : 'You are on the classroom floor above.',
+        'info',
+      );
+      this.pushHudSnapshot(true);
+      return;
+    }
+
+    const nearbyTeacher = this.getNearestTeacher(3.2);
+    if (nearbyTeacher && this.hasDoorLineOfSight(this.px, this.pz, nearbyTeacher.x, nearbyTeacher.z)) {
+      this.openTeacherConversation(nearbyTeacher);
       return;
     }
 
@@ -2997,31 +3199,55 @@ export class BunkpurGameEngine {
     }
   }
 
-  private throwTiffin(): void {
-    if (this.hiddenLocker) return;
-    if (this.tiffinsHeld <= 0) {
-      this.showCaption('EMPTY', 'Find a Steel Tiffin to throw a distraction!', 'info');
-      return;
+  private getNearestTeacher(maxDist: number): RuntimeTeacher | null {
+    let best: RuntimeTeacher | null = null;
+    let bestDist = maxDist;
+    for (const teacher of this.teachers) {
+      if ((teacher.cfg.floorLevel ?? 0) !== this.floorLevel) continue;
+      const dist = Math.hypot(this.px - teacher.x, this.pz - teacher.z);
+      if (dist < bestDist) {
+        best = teacher;
+        bestDist = dist;
+      }
     }
-    this.tiffinsHeld -= 1;
-    const mesh = createTiffinModel();
-    const fwdX = -Math.sin(this.pyaw);
-    const fwdZ = -Math.cos(this.pyaw);
-    mesh.position.set(this.px + fwdX * 0.65, 1.35, this.pz + fwdZ * 0.65);
-    this.scene.add(mesh);
+    return best;
+  }
 
-    this.thrownTiffins.push({
-      mesh,
-      x: mesh.position.x,
-      y: mesh.position.y,
-      z: mesh.position.z,
-      vx: fwdX * 11.5,
-      vy: 3.4,
-      vz: fwdZ * 11.5,
-      clanged: false,
-      life: 4.0,
-    });
-    this.showCaption('TIFFIN THROWN!', 'Incoming steel pipe distraction...', 'meme');
+  private openTeacherConversation(teacher: RuntimeTeacher): void {
+    const taskState: TeacherConversation['taskState'] = this.completedTeacherTasks.has(teacher.cfg.role)
+      ? 'completed'
+      : this.activeTask?.teacherRole === teacher.cfg.role
+        ? 'active'
+        : this.activeTask
+          ? 'busy'
+          : 'available';
+    const dialogue = teacher.cfg.investigateLines[0] ?? `Hello, ${this.studentName}. What are you up to?`;
+    this.teacherConversation = {
+      teacherRole: teacher.cfg.role,
+      teacherName: teacher.cfg.name,
+      dialogue,
+      task: TEACHER_TASKS[teacher.cfg.role],
+      taskState,
+    };
+    this.keys.clear();
+    this.setVirtualMove(0, 0);
+    this.virtualSprint = false;
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+    this.audio.speakHindi(teacher.cfg.investigateLinesHi[0] ?? dialogue, dialogue, teacher.cfg.role);
+    this.pushHudSnapshot(true);
+  }
+
+  public talkToConversationTeacher(): void {
+    const conversation = this.teacherConversation;
+    if (!conversation) return;
+    const teacher = this.teachers.find((entry) => entry.cfg.role === conversation.teacherRole);
+    if (!teacher) return;
+    const lines = teacher.cfg.investigateLines;
+    const index = lines.length > 1 ? 1 + Math.floor(Math.random() * (lines.length - 1)) : 0;
+    const dialogue = lines[index] ?? conversation.dialogue;
+    this.teacherConversation = { ...conversation, dialogue };
+    this.audio.speakHindi(teacher.cfg.investigateLinesHi[index] ?? dialogue, dialogue, teacher.cfg.role);
+    this.pushHudSnapshot(true);
   }
 
   private spawnSoundRing(x: number, z: number, radius: number, color = 0xfbbf24): void {
@@ -3047,7 +3273,7 @@ export class BunkpurGameEngine {
     });
   }
 
-  private alertNearbyTeachers(x: number, z: number, radius: number, reason: 'tiffin' | 'sprint'): void {
+  private alertNearbyTeachers(x: number, z: number, radius: number, reason: 'sprint'): void {
     this.teachers.forEach((t) => {
       // Classroom-teaching teachers ignore distant corridor noise so they stay teaching inside their class!
       const effRadius = t.cfg.duty === 'teach' ? Math.min(radius, 6.0) : radius;
@@ -3058,14 +3284,6 @@ export class BunkpurGameEngine {
         t.targetX = x;
         t.targetZ = z;
         t.stateTimer = t.cfg.duty === 'teach' ? 3.5 : 5.5;
-        if (reason === 'tiffin' && this.totalTime - t.lastLineAt > 4.0) {
-          t.lastLineAt = this.totalTime;
-          const idx = Math.floor(Math.random() * t.cfg.investigateLines.length);
-          const line = t.cfg.investigateLines[idx];
-          const lineHi = t.cfg.investigateLinesHi[idx] ?? line;
-          this.showCaption(t.cfg.name.toUpperCase(), line, 'meme');
-          this.audio.speakHindi(lineHi, line, t.cfg.role);
-        }
       }
     });
   }
@@ -3155,16 +3373,6 @@ export class BunkpurGameEngine {
       this.gateRight.rotation.y = 0;
     }
 
-    // Rotate pickups smoothly (in escape mode)
-    if (this.mode === 'escape') {
-      for (const p of this.pickups) {
-        if (!p.collected) {
-          p.mesh.rotation.y += dt * 1.9;
-          p.mesh.position.y = p.def.y + Math.sin(this.totalTime * 2.6 + p.bobOffset) * 0.075;
-        }
-      }
-    }
-
     this.updateSoundRings(dt);
     this.updateSlashEffects(dt);
     this.updateFightPopups(dt);
@@ -3196,12 +3404,12 @@ export class BunkpurGameEngine {
       if (this.mode === 'fight') {
         this.updateFightMode(dt);
       } else {
-        this.elapsedSec += dt;
+        if (!this.teacherConversation) this.elapsedSec += dt;
         if (this.catchGraceTimer > 0) this.catchGraceTimer = Math.max(0, this.catchGraceTimer - dt);
-        if (this.schoolBellCount < 8) {
+        if (!this.teacherConversation && this.schoolBellCount < 8) {
           this.bellTimer -= dt;
         }
-        if (this.schoolBellCount < 8 && this.bellTimer <= 0) {
+        if (!this.teacherConversation && this.schoolBellCount < 8 && this.bellTimer <= 0) {
           this.schoolBellCount += 1;
           this.bellTimer = SCHOOL_BELL_INTERVAL;
           this.audio.playSchoolBell();
@@ -3222,11 +3430,18 @@ export class BunkpurGameEngine {
             );
           }
         }
-        this.updateLunchRoutine(dt);
-        this.updatePlayer(dt);
-        this.updateThrownTiffins(dt);
-        this.updateTeachers(dt, false);
-        this.checkExploreZones();
+        if (!this.teacherConversation) {
+          this.updateLunchRoutine(dt);
+          this.updatePlayer(dt);
+          this.audio.updateClassroomAmbience(
+            CLASSROOMS.some(
+              (room) => Math.abs(this.px - room.x) < 5 && Math.abs(this.pz - room.z) < 5,
+            ),
+          );
+          this.updateTeachers(dt, false);
+          this.checkExploreZones();
+          this.updateActiveTask();
+        }
       }
     } else {
       this.damageFlash = Math.max(0, this.damageFlash - dt * 1.5);
@@ -3256,12 +3471,17 @@ export class BunkpurGameEngine {
 
     for (let i = 0; i < this.seatedClassmates.length; i++) {
       const classmate = this.seatedClassmates[i];
+      if (classmate.floorLevel !== this.floorLevel) {
+        classmate.rig.root.visible = false;
+        continue;
+      }
       const inView = this.isPointInCameraView(
         classmate.rig.root.position.x,
         classmate.rig.root.position.y + 0.9,
         classmate.rig.root.position.z,
         1.25,
       );
+      classmate.rig.root.visible = inView;
       classmate.animationAccumulator += dt;
       if (!inView && classmate.animationAccumulator < 0.1) continue;
       const animationDt = classmate.animationAccumulator;
@@ -3295,10 +3515,15 @@ export class BunkpurGameEngine {
         continue;
       }
 
-      const breath = Math.sin(this.totalTime * 1.85 + classmate.phase);
-      classmate.rig.torso.rotation.x = 0.08 + breath * 0.025;
-      classmate.rig.head.rotation.x = 0.03 - breath * 0.018;
-      classmate.rig.head.rotation.y = Math.sin(this.totalTime * 0.55 + classmate.phase * 1.7) * 0.08;
+      updateHumanoidAnimation(classmate.rig, {
+        action: classmate.activity,
+        cycle: this.totalTime * 1.7 + classmate.phase,
+        actionTime: 0,
+        actionDur: 0,
+        time: this.totalTime,
+        dt: animationDt,
+        headYaw: Math.sin(this.totalTime * 0.55 + classmate.phase * 1.7) * 0.08,
+      });
     }
   }
 
@@ -3403,6 +3628,16 @@ export class BunkpurGameEngine {
         root.position.x += (dx / distance) * step;
         root.position.z += (dz / distance) * step;
         root.rotation.y = Math.atan2(dx, dz);
+        const stair = FLOOR_STAIRS.find(
+          ({ x, z }) => Math.hypot(root.position.x - x, root.position.z - z) < 1.5,
+        );
+        if (stair && classmate.homeFloorLevel === 1 && classmate.lunchState === 'to-restroom') {
+          classmate.floorLevel = 0;
+          root.position.y = 0;
+        } else if (stair && classmate.homeFloorLevel === 1 && classmate.lunchState === 'returning') {
+          classmate.floorLevel = 1;
+          root.position.y = UPPER_FLOOR_Y;
+        }
       }
       if (distance <= step + 0.04) classmate.lunchWaypoint += 1;
     }
@@ -3432,6 +3667,7 @@ export class BunkpurGameEngine {
   }
 
   private updatePlayer(dt: number): void {
+    const floorY = this.floorLevel * UPPER_FLOOR_Y;
     const turnRate = 2.0;
     if (this.keys.has('ArrowLeft')) this.pyaw += turnRate * dt;
     if (this.keys.has('ArrowRight')) this.pyaw -= turnRate * dt;
@@ -3510,8 +3746,8 @@ export class BunkpurGameEngine {
           return this.resolveDoorCollisions(resWall.x, resWall.z, PLAYER_COLLISION_RADIUS);
         },
       );
-      this.px = next.x;
-      this.pz = next.z;
+      this.px = THREE.MathUtils.clamp(next.x, -219.5, 219.5);
+      this.pz = THREE.MathUtils.clamp(next.z, -219.5, 219.5);
 
       this.bobPhase += dt * (this.sprinting ? 14 : this.crouching ? 6 : 9.5);
       this.walkAnimCycle += dt * (this.sprinting ? 13.5 : this.crouching ? 6.2 : 9.2);
@@ -3547,7 +3783,7 @@ export class BunkpurGameEngine {
     if (this.playerRig) {
       const showRig = this.cameraMode === 'third' && !this.hiddenLocker;
       this.playerRig.root.visible = showRig;
-      this.playerRig.root.position.set(this.px, 0, this.pz);
+      this.playerRig.root.position.set(this.px, floorY, this.pz);
 
       let desiredMeshYaw = this.pyaw + Math.PI;
       if (this.seatedOn) {
@@ -3593,6 +3829,28 @@ export class BunkpurGameEngine {
             ? speed / 8.1
             : 1;
       this.setPlayerAvatarMotion(avatarMotion, dt, rate);
+      const playerAction: AnimAction = this.mode === 'fight'
+        ? this.fightPlayerAction
+        : this.seatedOn
+          ? 'sit'
+          : this.crouching
+            ? 'crouch'
+            : !moving
+              ? 'idle'
+              : this.sprinting
+                ? 'run'
+                : 'walk';
+      updateHumanoidAnimation(this.playerRig, {
+        action: playerAction,
+        cycle: this.walkAnimCycle,
+        actionTime: this.fightPlayerActionTime,
+        actionDur: this.fightPlayerActionDur,
+        time: this.totalTime,
+        dt,
+      });
+      this.playerRig.cloths.forEach((cloth) =>
+        cloth.sim.step(dt, this.totalTime, moveDx * 0.16 * cloth.windScale, 0.18, moveDz * 0.16 * cloth.windScale),
+      );
     }
 
     const shakeX = (Math.random() - 0.5) * this.shakeAmp * 0.22;
@@ -3605,7 +3863,7 @@ export class BunkpurGameEngine {
       const lookY = this.seatedOn ? 1.16 : this.crouching ? 1.02 : 1.44;
       const desiredCamX = this.px + Math.sin(this.pyaw) * backDist * Math.cos(pitchOffset);
       const desiredCamZ = this.pz + Math.cos(this.pyaw) * backDist * Math.cos(pitchOffset);
-      const desiredCamY = THREE.MathUtils.clamp(lookY + 0.92 - Math.sin(pitchOffset) * backDist * 0.62, 0.95, 3.5);
+      const desiredCamY = floorY + THREE.MathUtils.clamp(lookY + 0.92 - Math.sin(pitchOffset) * backDist * 0.62, 0.95, 3.5);
 
       let camX = desiredCamX;
       let camZ = desiredCamZ;
@@ -3630,59 +3888,21 @@ export class BunkpurGameEngine {
       const fwdX = -Math.sin(this.pyaw);
       const fwdZ = -Math.cos(this.pyaw);
       this.camLookTarget.x = THREE.MathUtils.damp(this.camLookTarget.x, this.px + fwdX * 1.6, 15, dt);
-      this.camLookTarget.y = THREE.MathUtils.damp(this.camLookTarget.y, lookY + this.ppitch * 0.9, 15, dt);
+      this.camLookTarget.y = THREE.MathUtils.damp(this.camLookTarget.y, floorY + lookY + this.ppitch * 0.9, 15, dt);
       this.camLookTarget.z = THREE.MathUtils.damp(this.camLookTarget.z, this.pz + fwdZ * 1.6, 15, dt);
 
       this.camera.position.set(this.camSmoothPos.x + shakeX, this.camSmoothPos.y + shakeY, this.camSmoothPos.z);
       this.camera.lookAt(this.camLookTarget);
     } else {
       const bobY = moving && !this.seatedOn ? Math.sin(this.bobPhase) * (this.sprinting ? 0.075 : 0.038) : 0;
-      this.camera.position.set(this.px + shakeX, this.camHeight + bobY + shakeY, this.pz);
+      this.camera.position.set(this.px + shakeX, floorY + this.camHeight + bobY + shakeY, this.pz);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.set(this.ppitch, this.pyaw, 0);
     }
 
-    // Auto-collect pickups with dynamic spark burst particles!
-    for (const p of this.pickups) {
-      if (p.collected) continue;
-      const dist = Math.hypot(this.px - p.def.x, this.pz - p.def.z);
-      if (dist < 1.6) {
-        p.collected = true;
-        p.mesh.visible = false;
-        this.audio.playPickup(p.def.kind);
-
-        if (p.def.kind === 'key') {
-          this.keysCollected += 1;
-          this.score += 500;
-          this.particles.spawnBurst(p.def.x, p.def.y, p.def.z, 0xfde047, 32);
-          if (this.keysCollected >= 3) {
-            this.audio.playSchoolBell();
-            this.showCaption(
-              'ALL 3 KEYS COLLECTED!',
-              'Bonus master key set complete! Keep bunking & exploring every room!',
-              'win',
-            );
-            this.audio.speakHindi('तीनों चाबियाँ मिल गईं! शाबाश, अब पूरा स्कूल घूमो!', 'Teeno chabi mil gayi! Bonus +500!', 'narrator', true);
-          } else {
-            this.showCaption('BONUS KEY', `${p.def.name} (${this.keysCollected}/3) +500`, 'pickup');
-          }
-        } else if (p.def.kind === 'samosa') {
-          this.samosasCollected += 1;
-          this.score += 150;
-          this.stamina = 100;
-          this.particles.spawnBurst(p.def.x, p.def.y, p.def.z, 0xf97316, 22);
-          this.showCaption('SAMOSA OP!', 'Garama-garam Samosa! Stamina 100% +150 pts', 'pickup');
-        } else {
-          this.tiffinsHeld += 1;
-          this.score += 100;
-          this.particles.spawnBurst(p.def.x, p.def.y, p.def.z, 0xe2e8f0, 18);
-          this.showCaption('STEEL TIFFIN', 'Press F to throw & distract teachers!', 'pickup');
-        }
-      }
-    }
-
     let minD = 99;
     for (const t of this.teachers) {
+      if ((t.cfg.floorLevel ?? 0) !== this.floorLevel) continue;
       const d = Math.hypot(t.x - this.px, t.z - this.pz);
       if (d < minD) minD = d;
     }
@@ -3692,46 +3912,6 @@ export class BunkpurGameEngine {
         const intensity = THREE.MathUtils.clamp(1 - minD / 12, 0.15, 1);
         this.heartbeatTimer = 0.95 - intensity * 0.5;
         this.audio.playHeartbeat(intensity);
-      }
-    }
-  }
-
-  private updateThrownTiffins(dt: number): void {
-    for (let i = this.thrownTiffins.length - 1; i >= 0; i--) {
-      const t = this.thrownTiffins[i];
-      t.life -= dt;
-      if (!t.clanged) {
-        t.vy -= 14.5 * dt;
-        t.x += t.vx * dt;
-        t.y += t.vy * dt;
-        t.z += t.vz * dt;
-        t.mesh.rotation.x += dt * 11;
-        t.mesh.rotation.z += dt * 7;
-
-        const resolved = resolveCircleCollisions(t.x, t.z, 0.25, this.gateOpen);
-        if (Math.abs(resolved.x - t.x) > 0.01 || Math.abs(resolved.z - t.z) > 0.01) {
-          t.vx *= -0.35;
-          t.vz *= -0.35;
-          t.x = resolved.x;
-          t.z = resolved.z;
-        }
-
-        if (t.y <= 0.18) {
-          t.y = 0.18;
-          t.clanged = true;
-          this.audio.playMetalPipe();
-          this.spawnSoundRing(t.x, t.z, 14.5, 0xf59e0b);
-          this.particles.spawnBurst(t.x, 0.25, t.z, 0xffd166, 30);
-          this.alertNearbyTeachers(t.x, t.z, 19.5, 'tiffin');
-          this.showCaption('BONK!', 'Steel pipe clang! Teachers distracted!', 'meme');
-          this.shakeAmp = 0.35;
-        }
-        t.mesh.position.set(t.x, t.y, t.z);
-      }
-
-      if (t.life <= 0) {
-        this.scene.remove(t.mesh);
-        this.thrownTiffins.splice(i, 1);
       }
     }
   }
@@ -3758,6 +3938,9 @@ export class BunkpurGameEngine {
     this.refreshCameraFrustum();
 
     for (const t of this.teachers) {
+      const onActiveFloor = (t.cfg.floorLevel ?? 0) === this.floorLevel;
+      t.rig.root.visible = onActiveFloor;
+      if (!onActiveFloor) continue;
       let seesPlayer = false;
       const dxP = this.px - t.x;
       const dzP = this.pz - t.z;
@@ -3863,6 +4046,7 @@ export class BunkpurGameEngine {
         // Teachers smoothly push open any closed doorway/gate they approach so they never get stuck/glitch!
         for (let di = 0; di < this.doors.length; di++) {
           const dr = this.doors[di];
+          if (dr.floorLevel !== (t.cfg.floorLevel ?? 0)) continue;
           if (!dr.isOpen && Math.hypot(nx - dr.def.x, nz - dr.def.z) < 2.15) {
             dr.isOpen = true;
           }
@@ -3886,7 +4070,8 @@ export class BunkpurGameEngine {
           : t.state === 'chase'
             ? 'run'
             : 'walk';
-      const teacherInView = this.isPointInCameraView(t.x, 0.9, t.z, 1.65);
+      const teacherInView = this.isPointInCameraView(t.x, this.floorLevel * UPPER_FLOOR_Y + 0.9, t.z, 1.65);
+      t.rig.root.visible = teacherInView;
       this.setTeacherAvatarMotion(
         t,
         teacherMotion,
@@ -3894,6 +4079,14 @@ export class BunkpurGameEngine {
         teacherMotion === 'run' ? t.cfg.chaseSpeed / 8.1 : teacherMotion === 'walk' ? spd / 5.1 : 1,
         teacherInView,
       );
+      updateHumanoidAnimation(t.rig, {
+        action: teacherMotion === 'walk' ? 'walk' : teacherMotion === 'run' ? 'run' : 'idle',
+        cycle: t.walkCycle,
+        actionTime: 0,
+        actionDur: 0,
+        time: this.totalTime,
+        dt,
+      });
       // Realistic classroom teaching gestures (pointing at chalkboard / explaining to Girls & Boys rows!)
       if (teachingAtBoard) {
         const phase = this.totalTime * 1.9 + t.rig.root.id * 0.5;
@@ -3903,6 +4096,9 @@ export class BunkpurGameEngine {
         t.rig.leftArm.rotation.x = -0.35 + Math.sin(phase * 0.6) * 0.12;
         t.rig.head.rotation.x = Math.sin(phase * 0.5) * 0.08;
       }
+      t.rig.cloths.forEach((cloth) =>
+        cloth.sim.step(dt, this.totalTime, 0.12 * cloth.windScale, 0.25, -0.08 * cloth.windScale),
+      );
 
       t.stuckTimer += dt;
       if (t.stuckTimer > 1.35) {
@@ -3919,7 +4115,7 @@ export class BunkpurGameEngine {
         }
       }
 
-      t.rig.root.position.set(t.x, 0, t.z);
+      t.rig.root.position.set(t.x, this.floorLevel * UPPER_FLOOR_Y, t.z);
       t.rig.root.rotation.y = t.yaw;
 
       // Update dynamic VOLUMETRIC FLASHLIGHT beam & floor cone per alert state!
@@ -3996,45 +4192,27 @@ export class BunkpurGameEngine {
     const zone = normalizeExploreZone(getZoneLabel(this.px, this.pz));
     if (EXPLORE_ZONES.includes(zone) && !this.discoveredZones.has(zone)) {
       this.discoveredZones.add(zone);
-      this.score += 100;
-      this.audio.playPickup('samosa');
-      const count = this.discoveredZones.size;
-      const total = EXPLORE_ZONES.length;
-      if (count >= total && !this.allZonesExplored) {
-        this.allZonesExplored = true;
-        this.score += 1000;
-        this.saveBestRecords(this.elapsedSec, this.score);
-        this.audio.playAirhorn();
-        this.showCaption(
-          'BUNK MASTER!',
-          `All ${total}/${total} school zones explored! +1000 Bonus`,
-          'win',
-        );
-        this.audio.speakHindi(
-          'वाह भाई वाह! तुमने पूरा हुस हुस हुस स्कूल घूम लिया! असली बंक मास्टर!',
-          'Poora school explore kar liya! Bunk Master!',
-          'narrator',
-          true,
-        );
-        if (!this.victoryDismissed) {
-          this.phase = 'victory';
-          if (document.pointerLockElement === this.renderer.domElement) {
-            document.exitPointerLock();
-          }
-          this.pushHudSnapshot(true);
-        }
-      } else {
-        this.showCaption('ZONE EXPLORED! +100', `${zone} (${count}/${total})`, 'win');
-      }
+      this.showCaption('AREA DISCOVERED', zone, 'info');
     }
+  }
+
+  private updateActiveTask(): void {
+    if (!this.activeTask || Math.hypot(this.px - this.activeTask.x, this.pz - this.activeTask.z) > 4.5) return;
+    const task = this.activeTask;
+    this.activeTask = null;
+    this.completedTeacherTasks.add(task.teacherRole);
+    this.score += task.reward;
+    this.showCaption('TASK COMPLETE', `${task.title} · +${task.reward} points`, 'win');
+    this.pushHudSnapshot(true);
   }
 
   // === 1v1 WITH TEACHER FIGHT MODE ===
   private startFightMode(): void {
+    this.floorLevel = 0;
     const opp = FIGHT_OPPONENTS[this.fightOpponentId];
     this.applyModeVisibility();
 
-    // Hide roaming escape teachers & pickups, show lit atrium arena
+    // Hide roaming escape teachers and show the fight arena.
     this.px = FIGHT_ARENA.playerSpawn.x;
     this.pz = FIGHT_ARENA.playerSpawn.z;
     this.playerMeshYaw = Math.PI; // face North toward teacher (-Z)
@@ -4095,7 +4273,7 @@ export class BunkpurGameEngine {
     this.fightTeacherRig.root.position.set(this.fightTeacherX, 0, this.fightTeacherZ);
     this.fightTeacherRig.root.rotation.y = this.fightTeacherYaw;
     this.scene.add(this.fightTeacherRig.root);
-    this.loadFightTeacherAvatar(this.fightTeacherRig, opp.role);
+    this.loadFightTeacherAvatar(this.fightTeacherRig);
 
     if (this.playerRig) {
       this.playerRig.root.visible = true;
@@ -4114,29 +4292,11 @@ export class BunkpurGameEngine {
     this.audio.speakHindi(opp.introLineHi, opp.introLine, opp.role, true);
   }
 
-  private loadFightTeacherAvatar(rig: TeacherRig, role: TeacherRole): void {
+  private loadFightTeacherAvatar(rig: TeacherRig): void {
     this.fightAvatarRequestId += 1;
-    const requestId = this.fightAvatarRequestId;
-    const avatarId = TEACHER_AVATARS[role];
-    const scale = role === 'principal' ? 1.08 : role === 'coordinator' || role === 'durgesh' ? 1.06 : 1;
-
-    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale, true)
-      .then((avatar) => {
-        if (
-          this.disposed ||
-          requestId !== this.fightAvatarRequestId ||
-          this.fightTeacherRig !== rig ||
-          this.mode !== 'fight'
-        ) {
-          avatar.dispose();
-          return;
-        }
-        this.fightTeacherAvatar = avatar;
-        avatar.setCastShadows(!this.isSoftwareGl && this.quality !== 'low');
-        rig.root.add(avatar.root);
-        this.setFightTeacherAvatarMotion(kitMotionFor(this.fightTeacherAction));
-      })
-      .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
+    this.fightTeacherAvatar?.dispose();
+    this.fightTeacherAvatar = null;
+    rig.bodyRoot.visible = true;
   }
 
   private setFightTeacherAvatarMotion(
@@ -4882,8 +5042,16 @@ export class BunkpurGameEngine {
 
   private computeInteractPrompt(): string | null {
     if (this.mode === 'fight') return null;
+    if (this.teacherConversation) return 'Press E — Close conversation';
     if (this.hiddenLocker) return 'Press E — Exit Steel Almirah';
     if (this.seatedOn) return 'Press E or WASD — Stand Up';
+    if (FLOOR_STAIRS.some(({ x, z }) => Math.hypot(this.px - x, this.pz - z) < 2.4)) {
+      return `Press E — Go to ${this.floorLevel === 0 ? 'First Floor' : 'Ground Floor'}`;
+    }
+    const teacher = this.getNearestTeacher(3.2);
+    if (teacher && this.hasDoorLineOfSight(this.px, this.pz, teacher.x, teacher.z)) {
+      return `Press E — Talk to ${teacher.cfg.name}`;
+    }
     const door = this.getNearestDoor(2.9);
     if (door) {
       return `Press E — ${door.isOpen ? 'Close' : 'Open'} ${door.def.label}`;
@@ -4904,6 +5072,7 @@ export class BunkpurGameEngine {
     let danger: HudSnapshot['dangerState'] = 'safe';
     if (this.mode === 'escape') {
       for (const t of this.teachers) {
+        if ((t.cfg.floorLevel ?? 0) !== this.floorLevel) continue;
         const d = Math.hypot(t.x - this.px, t.z - this.pz);
         if (d < minD) minD = d;
         if (t.state === 'chase') danger = 'chase';
@@ -4914,8 +5083,8 @@ export class BunkpurGameEngine {
 
     const teacherLabels =
       this.mode === 'escape'
-        ? this.teachers.map((t) => {
-            _vec3.set(t.x, 2.65, t.z);
+      ? this.teachers.filter((t) => (t.cfg.floorLevel ?? 0) === this.floorLevel).map((t) => {
+          _vec3.set(t.x, this.floorLevel * UPPER_FLOOR_Y + 2.65, t.z);
             _vec3b.copy(_vec3).project(this.camera);
             const dist = Math.hypot(t.x - this.px, t.z - this.pz);
             const inFront = _vec3b.z > 0 && _vec3b.z < 1 && dist < 19;
@@ -4975,10 +5144,6 @@ export class BunkpurGameEngine {
       mode: this.mode,
       cameraMode: this.cameraMode,
       phase: this.phase,
-      keysCollected: this.keysCollected,
-      totalKeys: 3,
-      samosasCollected: this.samosasCollected,
-      tiffinsHeld: this.tiffinsHeld,
       score: this.score,
       stamina: Math.round(this.stamina),
       noiseLevel: Math.round(this.noiseLevel),
@@ -4994,6 +5159,8 @@ export class BunkpurGameEngine {
       closestTeacherDist: minD,
       dangerState: danger,
       interactPrompt: this.phase === 'playing' ? this.computeInteractPrompt() : null,
+      teacherConversation: this.teacherConversation,
+      activeTask: this.activeTask,
       caption: this.caption,
       caughtBy: this.caughtBy,
       caughtByName: this.caughtByName,
@@ -5005,14 +5172,15 @@ export class BunkpurGameEngine {
       excusesPassed: this.excusesPassed,
       strikes: this.strikes,
       maxStrikes: this.maxStrikes,
-      allZonesExplored: this.allZonesExplored,
       bestTimeSec: this.bestTimeSec,
       bestScore: this.bestScore,
-      zoneLabel: this.mode === 'fight' ? 'Central Atrium Arena' : getZoneLabel(this.px, this.pz),
+      zoneLabel: this.mode === 'fight'
+        ? 'Central Atrium Arena'
+        : `${getZoneLabel(this.px, this.pz)}${this.floorLevel === 1 ? ' · First Floor' : ''}`,
       player: { x: this.px, z: this.pz, yaw: this.pyaw },
       teachers:
         this.mode === 'escape'
-          ? this.teachers.map((t) => ({
+          ? this.teachers.filter((t) => (t.cfg.floorLevel ?? 0) === this.floorLevel).map((t) => ({
               x: t.x,
               z: t.z,
               yaw: t.yaw,
@@ -5020,12 +5188,6 @@ export class BunkpurGameEngine {
               state: t.state,
               label: t.cfg.name,
             }))
-          : [],
-      pickups:
-        this.mode === 'escape'
-          ? this.pickups
-              .filter((p) => !p.collected)
-              .map((p) => ({ x: p.def.x, z: p.def.z, kind: p.def.kind }))
           : [],
       lockers: this.lockers.map((l) => ({ x: l.x, z: l.z })),
       gateOpen: this.gateOpen,

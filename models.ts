@@ -554,47 +554,10 @@ export function createTeacherModel(
     clearcoat: 0.6,
   });
 
-  const pantsColor =
-    role === 'principal' || role === 'sports'
-      ? 0x1e293b
-      : role === 'hindi'
-        ? 0x0f766e
-        : role === 'maths'
-          ? 0x334155
-          : role === 'canteen'
-            ? 0x3f2e21
-            : role === 'durgesh'
-              ? 0x171b24
-              : 0x1f2937;
-  // Matching light sky-blue formal dress shirts for Principal, Coordinator & Durgesh (Duggu) Sir!
-  const torsoColor =
-    role === 'principal'
-      ? 0x9ec4f0
-      : role === 'sports'
-        ? 0xd91e2a
-        : role === 'maths'
-          ? 0x3b82f6
-          : role === 'hindi'
-            ? 0x14b8a6
-            : role === 'canteen'
-              ? 0xd97706
-              : role === 'durgesh'
-                ? 0x94bbed
-                : 0xc2def7;
-  const shirtColor =
-    role === 'principal'
-      ? 0x1d4ed8
-      : role === 'sports'
-        ? 0xffffff
-        : role === 'maths'
-          ? 0x1e3a8a
-          : role === 'hindi'
-            ? 0xfef3c7
-            : role === 'canteen'
-              ? 0xf8fafc
-              : role === 'durgesh'
-                ? 0x334155
-                : 0x475569;
+  const isFemaleTeacher = role === 'hindi';
+  const pantsColor = isFemaleTeacher ? 0xe9c75d : 0x111827;
+  const torsoColor = isFemaleTeacher ? 0xb42331 : 0x3b82f6;
+  const shirtColor = isFemaleTeacher ? 0xb42331 : 0x18365f;
 
   const pantsMat = new THREE.MeshPhysicalMaterial({ color: pantsColor, roughness: 0.78, metalness: 0.04, sheen: 0.25 });
   const torsoMat = new THREE.MeshPhysicalMaterial({ color: torsoColor, roughness: 0.62, metalness: 0.04, sheen: 0.3 });
@@ -618,6 +581,19 @@ export function createTeacherModel(
   pelvis.position.y = -0.02;
   pelvis.castShadow = true;
   hips.add(pelvis);
+  if (role === 'hindi') {
+    const sari = new THREE.Mesh(
+      new THREE.LatheGeometry([
+        new THREE.Vector2(0.18, 0.08),
+        new THREE.Vector2(0.22, -0.02),
+        new THREE.Vector2(0.28, -0.38),
+        new THREE.Vector2(0.32, -0.76),
+      ], 20),
+      new THREE.MeshPhysicalMaterial({ color: 0xe9c75d, roughness: 0.72, sheen: 0.28, side: THREE.DoubleSide }),
+    );
+    sari.position.y = -0.02;
+    hips.add(sari);
+  }
 
   // Smooth belt & brass buckle
   const belt = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.04, 10, 24), shoeMat);
@@ -778,8 +754,17 @@ export function createTeacherModel(
 
   // Distinct chest details + real Verlet ClothSim ties / coat tails / shawls!
   const cloths: ClothAttachment[] = [];
+  if (!isFemaleTeacher) {
+    const tie = new THREE.Mesh(
+      new THREE.ConeGeometry(0.046, 0.42, 4),
+      new THREE.MeshPhysicalMaterial({ color: 0x142d59, roughness: 0.38, clearcoat: 0.24 }),
+    );
+    tie.rotation.z = Math.PI;
+    tie.position.set(0, 0.43, 0.178);
+    torso.add(tie);
+  }
   if (role === 'principal') {
-    const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.34, 0.04), accentMat);
+    const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.34, 0.04), torsoMat);
     shirtFront.position.set(0, 0.52, 0.175);
     torso.add(shirtFront);
     const tieCloth = new ClothSim({
@@ -794,7 +779,7 @@ export function createTeacherModel(
       minLocalZ: 0.0,
       phase: 1.2,
       windScale: 0.65,
-      material: new THREE.MeshPhysicalMaterial({ color: 0xd91e2a, roughness: 0.38, clearcoat: 0.2, side: THREE.DoubleSide }),
+      material: new THREE.MeshPhysicalMaterial({ color: 0x142d59, roughness: 0.38, clearcoat: 0.2, side: THREE.DoubleSide }),
     });
     tieCloth.mesh.position.set(0, 0.62, 0.21);
     torso.add(tieCloth.mesh);
@@ -972,7 +957,6 @@ export function createTeacherModel(
 
   // Sculpted Realistic Human Head & Detailed Face mounted atop skeletal head bone
 
-  const isFemaleTeacher = role === 'hindi';
   buildDetailedHumanHead(head, skinMat, darkHairMat, {
     gender: isFemaleTeacher ? 'female' : 'male',
     role,
@@ -1917,25 +1901,19 @@ export function createStudentModel(
     sheenRoughness: 0.78,
   });
   const shirtMat = new THREE.MeshPhysicalMaterial({
-    color: isFemale ? 0xfef3c7 : 0xf6f8fc,
+    color: 0xf1df9b,
     roughness: 0.62,
     metalness: 0.02,
     sheen: 0.3,
   });
   const uniformDarkMat = new THREE.MeshPhysicalMaterial({
-    color: isFemale ? 0xfdf8f0 : 0x1c2a44,
+    color: 0x1b2c4b,
     roughness: 0.74,
     metalness: 0.04,
     sheen: 0.25,
   });
-  const blazerMat = new THREE.MeshPhysicalMaterial({
-    color: 0x7f1d1d,
-    roughness: 0.68,
-    metalness: 0.04,
-  });
-  const sockMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.75 });
   const tieMat = new THREE.MeshPhysicalMaterial({
-    color: options?.tieColor ?? 0xd91e2a,
+    color: options?.tieColor ?? 0x173b6d,
     roughness: 0.36,
     clearcoat: 0.25,
   });
@@ -1975,41 +1953,14 @@ export function createStudentModel(
   pelvis.castShadow = doShadow;
   hips.add(pelvis);
 
-  if (isFemale) {
-    const skirtPts = [
-      new THREE.Vector2(0.18, 0.08),
-      new THREE.Vector2(0.21, -0.02),
-      new THREE.Vector2(0.27, -0.2),
-      new THREE.Vector2(0.32, -0.34),
-    ];
-    const skirtGeo = new THREE.LatheGeometry(skirtPts, 20);
-    skirtGeo.scale(1.05, 1.0, 0.86);
-    const skirt = new THREE.Mesh(
-      skirtGeo,
-      new THREE.MeshPhysicalMaterial({
-        color: 0x1c2a44,
-        roughness: 0.72,
-        sheen: 0.28,
-        side: THREE.DoubleSide,
-      }),
-    );
-    skirt.castShadow = doShadow;
-    hips.add(skirt);
-    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.305, 0.012, 8, 20), tieMat);
-    hem.rotation.x = Math.PI / 2;
-    hem.scale.set(1.05, 0.86, 1.0);
-    hem.position.y = -0.32;
-    hips.add(hem);
-  } else {
-    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.028, 8, 20), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35 }));
-    belt.rotation.x = Math.PI / 2;
-    belt.scale.set(1.06, 0.65, 1.0);
-    belt.position.y = 0.055;
-    hips.add(belt);
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.052, 0.028), new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }));
-    buckle.position.set(0, 0.055, 0.145);
-    hips.add(buckle);
-  }
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.028, 8, 20), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35 }));
+  belt.rotation.x = Math.PI / 2;
+  belt.scale.set(1.06, 0.65, 1.0);
+  belt.position.y = 0.055;
+  hips.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.052, 0.028), new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }));
+  buckle.position.set(0, 0.055, 0.145);
+  hips.add(buckle);
 
   // Bone Torso & Head mounted atop hips
   const torso = new THREE.Bone();
@@ -2018,7 +1969,7 @@ export function createStudentModel(
 
   const jacket = new THREE.Mesh(
     new THREE.CylinderGeometry(isFemale ? 0.20 : 0.23, isFemale ? 0.22 : 0.25, 0.48, 16),
-    blazerMat,
+    shirtMat,
   );
   jacket.position.set(0, 0.36, 0);
   torso.add(jacket);
@@ -2179,7 +2130,7 @@ export function createStudentModel(
       10,
       8,
     ),
-    isFemale ? [skinMat, sockMat] : [uniformDarkMat, uniformDarkMat],
+    [uniformDarkMat, uniformDarkMat],
   );
   lLegSkinned.castShadow = doShadow;
   lLegSkinned.frustumCulled = false;
@@ -2197,7 +2148,7 @@ export function createStudentModel(
       10,
       8,
     ),
-    isFemale ? [skinMat, sockMat] : [uniformDarkMat, uniformDarkMat],
+    [uniformDarkMat, uniformDarkMat],
   );
   rLegSkinned.castShadow = doShadow;
   rLegSkinned.frustumCulled = false;
@@ -2218,100 +2169,42 @@ export function createStudentModel(
 
   const cloths: ClothAttachment[] = [];
 
-  // Uniform Tie (boys) or Ribbon Bow + Tie (girls) & optional real-time Verlet cloth!
-  if (isFemale) {
-    const bowL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.085, 6), tieMat);
-    bowL.rotation.z = -Math.PI / 2;
-    bowL.position.set(-0.042, 0.6, 0.155);
-    const bowR = bowL.clone();
-    bowR.rotation.z = Math.PI / 2;
-    bowR.position.x = 0.042;
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), tieMat);
-    knot.position.set(0, 0.6, 0.162);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.22, 4), tieMat);
-    tail.rotation.z = Math.PI;
-    tail.position.set(0, 0.49, 0.152);
-    torso.add(bowL, bowR, knot, tail);
-
-    if (options?.withDynamicCloth) {
-      // Flowing school dupatta / scarf over shoulder reacting to player movement & wind!
-      const scarfCloth = new ClothSim({
-        segX: 3,
-        segY: 6,
-        width: 0.22,
-        height: 0.62,
-        pinEdge: 'top',
-        gravity: -8.8,
-        damping: 0.96,
-        iterations: 3,
-        maxLocalZ: 0.02,
-        phase: 0.4,
-        windScale: 1.0,
-        material: new THREE.MeshPhysicalMaterial({
-          color: options?.ribbonColor ?? 0xd91e2a,
-          roughness: 0.62,
-          sheen: 0.35,
-          side: THREE.DoubleSide,
-        }),
-      });
-      scarfCloth.mesh.position.set(-0.14, 0.64, -0.14);
-      torso.add(scarfCloth.mesh);
-      cloths.push({ sim: scarfCloth, windScale: 1.05, baseAccelZ: -1.6 });
-    }
+  if (options?.withDynamicCloth) {
+    const tieCloth = new ClothSim({
+      segX: 2,
+      segY: 5,
+      width: 0.095,
+      height: 0.4,
+      pinEdge: 'top',
+      gravity: -9.2,
+      damping: 0.955,
+      iterations: 3,
+      minLocalZ: 0.0,
+      phase: 0.8,
+      windScale: 0.85,
+      material: new THREE.MeshPhysicalMaterial({
+        color: options?.tieColor ?? 0x173b6d,
+        roughness: 0.38,
+        clearcoat: 0.25,
+        side: THREE.DoubleSide,
+      }),
+    });
+    tieCloth.mesh.position.set(0, 0.63, 0.176);
+    torso.add(tieCloth.mesh);
+    cloths.push({ sim: tieCloth, windScale: 0.8 });
   } else {
-    if (options?.withDynamicCloth) {
-      const tieCloth = new ClothSim({
-        segX: 2,
-        segY: 5,
-        width: 0.095,
-        height: 0.4,
-        pinEdge: 'top',
-        gravity: -9.2,
-        damping: 0.955,
-        iterations: 3,
-        minLocalZ: 0.0,
-        phase: 0.8,
-        windScale: 0.85,
-        material: new THREE.MeshPhysicalMaterial({
-          color: options?.tieColor ?? 0xd91e2a,
-          roughness: 0.38,
-          clearcoat: 0.25,
-          side: THREE.DoubleSide,
-        }),
-      });
-      tieCloth.mesh.position.set(0, 0.63, 0.176);
-      torso.add(tieCloth.mesh);
-      cloths.push({ sim: tieCloth, windScale: 0.8 });
-
-      // Subtle trailing school scarf / sash behind collar for clear 3rd-person cloth motion
-      const scarfTail = new ClothSim({
-        segX: 2,
-        segY: 5,
-        width: 0.16,
-        height: 0.46,
-        pinEdge: 'top',
-        gravity: -8.6,
-        damping: 0.96,
-        iterations: 3,
-        maxLocalZ: 0.01,
-        phase: 1.5,
-        windScale: 1.0,
-        material: new THREE.MeshPhysicalMaterial({
-          color: options?.tieColor ?? 0xd91e2a,
-          roughness: 0.58,
-          sheen: 0.28,
-          side: THREE.DoubleSide,
-        }),
-      });
-      scarfTail.mesh.position.set(0.1, 0.64, -0.21);
-      torso.add(scarfTail.mesh);
-      cloths.push({ sim: scarfTail, windScale: 1.05, baseAccelZ: -1.6 });
-    } else {
-      const tie = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.39, 4), tieMat);
-      tie.rotation.z = Math.PI;
-      tie.position.set(0, 0.43, 0.172);
-      torso.add(tie);
-    }
+    const tie = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.39, 4), tieMat);
+    tie.rotation.z = Math.PI;
+    tie.position.set(0, 0.43, 0.172);
+    torso.add(tie);
+    [0.48, 0.54, 0.6].forEach((stripeY, stripeIndex) => {
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.052 - stripeIndex * 0.006, 0.018, 0.009),
+        new THREE.MeshStandardMaterial({ color: stripeIndex % 2 === 0 ? 0xf3c868 : 0xe7edf5, roughness: 0.48 }),
+      );
+      stripe.position.set(0, stripeY, 0.18);
+      torso.add(stripe);
+    });
   }
 
   const crest = new THREE.Mesh(new THREE.CircleGeometry(0.036, 12), tieMat);
@@ -2802,6 +2695,7 @@ export function createSingleLeafDoorModel(
   height = 3.4,
   hingeSide: -1 | 1 = -1,
   woodTextures?: Pick<TextureLibrary, 'woodDesk' | 'woodDeskNormal' | 'woodDeskRough'>,
+  label?: string,
 ): InteractiveDoorRig {
   const root = new THREE.Group();
   const leftPivot = new THREE.Group();
@@ -2857,6 +2751,32 @@ export function createSingleLeafDoorModel(
   );
   handle.position.set(centerX + hingeSide * (leafWidth * 0.5 - 0.18), 1.15, 0.09);
   leftPivot.add(handle);
+
+  if (label) {
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 256;
+    signCanvas.height = 64;
+    const context = signCanvas.getContext('2d');
+    if (!context) throw new Error('Unable to create the classroom door label texture.');
+    context.fillStyle = '#182331';
+    context.fillRect(0, 0, signCanvas.width, signCanvas.height);
+    context.strokeStyle = '#e8c66a';
+    context.lineWidth = 5;
+    context.strokeRect(3, 3, signCanvas.width - 6, signCanvas.height - 6);
+    context.fillStyle = '#fff6db';
+    context.font = '800 26px Arial, sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(label.toUpperCase(), signCanvas.width / 2, signCanvas.height / 2, 232);
+    const signTexture = new THREE.CanvasTexture(signCanvas);
+    signTexture.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.min(1.3, width - 0.28), 0.27),
+      new THREE.MeshBasicMaterial({ map: signTexture, side: THREE.DoubleSide }),
+    );
+    sign.position.set(centerX, height - 0.43, 0.131);
+    root.add(sign);
+  }
 
   root.add(leftPivot, rightPivot);
   return { root, leftPivot, rightPivot };

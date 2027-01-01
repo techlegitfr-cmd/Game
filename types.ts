@@ -28,7 +28,45 @@ export type TeacherRole =
   | 'canteen'
   | 'durgesh';
 
-export type FightOpponentId = 'sports' | 'maths' | 'principal';
+export type FightOpponentId = TeacherRole;
+export type FloorLevel = 0 | 1;
+
+export interface OpenWorldRoad {
+  id: string;
+  name: string;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  width: number;
+}
+
+export interface OpenWorldBuilding {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  color: number;
+}
+
+export interface TeacherTaskDef {
+  title: string;
+  description: string;
+  targetZone: string;
+  x: number;
+  z: number;
+  reward: number;
+}
+
+export interface TeacherConversation {
+  teacherRole: TeacherRole;
+  teacherName: string;
+  dialogue: string;
+  task: TeacherTaskDef;
+  taskState: 'available' | 'active' | 'busy' | 'completed';
+}
 
 export type AlertState = 'patrol' | 'suspicious' | 'chase' | 'investigate';
 
@@ -38,6 +76,10 @@ export type AnimAction =
   | 'run'
   | 'crouch'
   | 'sit'
+  | 'write'
+  | 'read'
+  | 'chat'
+  | 'raiseHand'
   | 'jab'
   | 'cross'
   | 'kick'
@@ -109,16 +151,6 @@ export interface InteractiveDoorDef {
   hingeSide?: -1 | 1;
 }
 
-export interface PickupDef {
-  id: string;
-  kind: 'key' | 'samosa' | 'tiffin';
-  name: string;
-  hint: string;
-  x: number;
-  z: number;
-  y: number;
-}
-
 export interface TeacherConfig {
   id: string;
   role: TeacherRole;
@@ -126,6 +158,7 @@ export interface TeacherConfig {
   title: string;
   color: string;
   duty: 'round' | 'teach';
+  floorLevel?: FloorLevel;
   teachYaw?: number;
   patrolSpeed: number;
   chaseSpeed: number;
@@ -147,7 +180,7 @@ export interface MemeCaption {
   id: number;
   speaker: string;
   text: string;
-  tone: 'alert' | 'meme' | 'pickup' | 'info' | 'win' | 'loss';
+  tone: 'alert' | 'meme' | 'info' | 'win' | 'loss';
 }
 
 export interface MinimapEntity {
@@ -208,10 +241,6 @@ export interface HudSnapshot {
   mode: GameMode;
   cameraMode: CameraMode;
   phase: GamePhase;
-  keysCollected: number;
-  totalKeys: number;
-  samosasCollected: number;
-  tiffinsHeld: number;
   score: number;
   stamina: number; // 0..100
   noiseLevel: number; // 0..100
@@ -227,6 +256,8 @@ export interface HudSnapshot {
   closestTeacherDist: number;
   dangerState: 'safe' | 'caution' | 'chase';
   interactPrompt: string | null;
+  teacherConversation: TeacherConversation | null;
+  activeTask: (TeacherTaskDef & { teacherName: string; teacherRole: TeacherRole }) | null;
   caption: MemeCaption | null;
   caughtBy: TeacherRole | null;
   caughtByName: string;
@@ -238,13 +269,11 @@ export interface HudSnapshot {
   excusesPassed: number;
   strikes: number;
   maxStrikes: number;
-  allZonesExplored: boolean;
   bestTimeSec: number | null;
   bestScore: number;
   zoneLabel: string;
   player: { x: number; z: number; yaw: number };
   teachers: MinimapEntity[];
-  pickups: Array<{ x: number; z: number; kind: 'key' | 'samosa' | 'tiffin' }>;
   lockers: Array<{ x: number; z: number }>;
   gateOpen: boolean;
   teacherLabels: Array<{

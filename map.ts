@@ -1,4 +1,4 @@
-import { BenchDef, FightOpponentId, InteractiveDoorDef, LockerDef, PickupDef, SeatDef, SpawnRoomDef, SpawnRoomId, TeacherConfig, TeacherRole, WallBox } from './types';
+import { BenchDef, FightOpponentId, FloorLevel, InteractiveDoorDef, LockerDef, OpenWorldBuilding, OpenWorldRoad, SeatDef, SpawnRoomDef, SpawnRoomId, TeacherConfig, TeacherRole, TeacherTaskDef, WallBox } from './types';
 
 // Exact 1:1 floor plan layout matching the user's school interior sketch:
 // - North (-Z) = TOP of sketch: School Entrance (center), Principal Office (left), Fees Counter (right)
@@ -10,10 +10,64 @@ import { BenchDef, FightOpponentId, InteractiveDoorDef, LockerDef, PickupDef, Se
 // - Bottom-Left (+Z, -X) = Side Entrance + Boys Washroom (left) + Girls Washroom (right)
 export const WORLD_HALF = 46;
 export const WALL_HEIGHT = 4.6;
+export const UPPER_FLOOR_Y = 5.2;
+export const CLASSROOMS = [
+  { id: '10a', label: 'Class 10-A', x: -30.2, z: -12.25 },
+  { id: '10b', label: 'Class 10-B', x: -30.2, z: -1.25 },
+  { id: '10c', label: 'Class 10-C', x: -30.2, z: 9.75 },
+  { id: '12d', label: 'Class 12-D', x: 16.8, z: -12.25 },
+  { id: '12c', label: 'Class 12-C', x: 16.8, z: -1.25 },
+  { id: '12a1', label: 'Class 12-A1', x: 16.8, z: 9.75 },
+  { id: '12b', label: 'Class 12-B', x: 31.6, z: -12.25 },
+  { id: '12b1', label: 'Class 12-B1', x: 31.6, z: -1.25 },
+  { id: '12a', label: 'Class 12-A', x: 31.6, z: 9.75 },
+] as const;
+export const CLASSROOM_FLOOR_LEVELS = [0, 1] as const satisfies readonly FloorLevel[];
+export const FLOOR_STAIRS = [
+  { id: 'west-stairs', x: -23.2, z: -7.0 },
+  { id: 'east-stairs', x: 24.2, z: -7.0 },
+] as const;
+export function getFloorChangeAtStairs(x: number, z: number, currentFloor: FloorLevel): FloorLevel | null {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (!FLOOR_STAIRS.some((stair) => Math.hypot(x - stair.x, z - stair.z) < 2.4)) return null;
+  return currentFloor === 0 ? 1 : 0;
+}
 export const GATE_POS = { x: 0, z: -41.0 };
 export const CAMPUS_GATE_POS = { x: -5.0, z: -14.0 };
 export const SCHOOL_ENTRANCE_Z = -27.0;
 export const PLAYER_SPAWN = { x: 0, z: -44.2, yaw: Math.PI };
+export const OPEN_WORLD_ROADS: OpenWorldRoad[] = [
+  { id: 'freedom-road', name: 'Freedom Road', x1: 0, z1: -41.0, x2: 0, z2: -140, width: 12 },
+  { id: 'north-boulevard', name: 'North Boulevard', x1: -190, z1: -140, x2: 190, z2: -140, width: 14 },
+  { id: 'west-avenue', name: 'West Avenue', x1: -110, z1: -190, x2: -110, z2: 180, width: 12 },
+  { id: 'east-avenue', name: 'East Avenue', x1: 110, z1: -190, x2: 110, z2: 180, width: 12 },
+  { id: 'west-academy-road', name: 'Academy Road', x1: -74, z1: -72, x2: -74, z2: 92, width: 10 },
+  { id: 'east-academy-road', name: 'Academy Road', x1: 74, z1: -72, x2: 74, z2: 92, width: 10 },
+  { id: 'north-cross-street', name: 'Market Street', x1: -190, z1: -72, x2: 190, z2: -72, width: 10 },
+  { id: 'southwest-cross-street', name: 'Market Street', x1: -190, z1: 4, x2: -46, z2: 4, width: 10 },
+  { id: 'southeast-cross-street', name: 'Market Street', x1: 46, z1: 4, x2: 190, z2: 4, width: 10 },
+  { id: 'south-cross-street', name: 'Garden Street', x1: -190, z1: 92, x2: 190, z2: 92, width: 10 },
+  { id: 'north-market-link', name: 'Market Link', x1: -74, z1: -140, x2: -74, z2: -72, width: 10 },
+  { id: 'east-market-link', name: 'Market Link', x1: 74, z1: -140, x2: 74, z2: -72, width: 10 },
+];
+
+const buildingRows = [-176, -105, -24, 58, 153];
+const buildingColumns = [-158, -128, -52, 52, 128, 158];
+const buildingColors = [0xc6a98a, 0xb9c2c2, 0xd4b67f, 0xa9b8a7, 0xc98d72];
+export const OPEN_WORLD_BUILDINGS: OpenWorldBuilding[] = buildingRows.flatMap((z, row) =>
+  buildingColumns.map((x, column) => {
+    const seed = row * 17 + column * 11;
+    return {
+      id: `district-${row}-${column}`,
+      x,
+      z,
+      w: 15 + (seed % 4) * 1.8,
+      d: 16 + (seed % 3) * 2.2,
+      h: 7 + (seed % 5) * 1.35,
+      color: buildingColors[(row * 2 + column) % buildingColors.length],
+    };
+  }),
+);
 
 export const SPAWN_ROOMS: SpawnRoomDef[] = [
   { id: '10a', label: 'Class 10-A', shortLabel: '10-A', wing: 'Left Wing', x: -30.5, z: -7.2, yaw: 0 },
@@ -332,6 +386,21 @@ export const MAP_WALLS: WallBox[] = [
   ...BENCH_WALLS,
 ];
 
+for (const building of OPEN_WORLD_BUILDINGS) {
+  MAP_WALLS.push({
+    id: `city:${building.id}`,
+    x: building.x,
+    z: building.z,
+    w: building.w,
+    d: building.d,
+    h: building.h,
+    y: 0,
+    kind: 'solid',
+    blocksVision: true,
+    blocksMove: true,
+  });
+}
+
 // Keep Left Corridor open straight into South-West Hallway (remove blocking wall 'sw-hall-n')
 const corridorIdx = MAP_WALLS.findIndex((w) => w.id === 'sw-hall-n');
 if (corridorIdx !== -1) MAP_WALLS.splice(corridorIdx, 1);
@@ -444,6 +513,143 @@ export const FIGHT_OPPONENTS: Record<FightOpponentId, FightOpponentConfig> = {
     loseLine: 'TC ready hai! Kal parents ko leke aana!',
     loseLineHi: 'टी सी तैयार है! कल माता पिता को लेकर आना!',
   },
+  coordinator: {
+    id: 'coordinator',
+    role: 'coordinator',
+    name: 'Coordinator',
+    title: 'Campus Warden · Tactical',
+    maxHp: 120,
+    damageLight: 10,
+    damageHeavy: 18,
+    speed: 4.5,
+    aggression: 1.0,
+    introLine: 'Attendance se bachoge? Pehle mujhse bach ke dikhao!',
+    introLineHi: 'अटेंडेंस से बचोगे? पहले मुझसे बचकर दिखाओ!',
+    winLine: 'Theek hai, aaj tumhari chhutti!',
+    winLineHi: 'ठीक है, आज तुम्हारी छुट्टी!',
+    loseLine: 'Ab seedhe class mein report karo!',
+    loseLineHi: 'अब सीधे क्लास में रिपोर्ट करो!',
+  },
+  hindi: {
+    id: 'hindi',
+    role: 'hindi',
+    name: 'Hindi Maam',
+    title: 'Hindi Teacher · Counter',
+    maxHp: 112,
+    damageLight: 9,
+    damageHeavy: 17,
+    speed: 4.15,
+    aggression: 0.9,
+    introLine: 'Aaj ka akhada yahin lagega, taiyaar ho?',
+    introLineHi: 'आज का मुकाबला यहीं होगा, तैयार हो?',
+    winLine: 'Wah, tumne toh kamaal kar diya!',
+    winLineHi: 'वाह, तुमने तो कमाल कर दिया!',
+    loseLine: 'Chalo, ab shaant hokar baat karte hain.',
+    loseLineHi: 'चलो, अब शांत होकर बात करते हैं।',
+  },
+  canteen: {
+    id: 'canteen',
+    role: 'canteen',
+    name: 'Canteen Sir',
+    title: 'Canteen Keeper · Heavy',
+    maxHp: 132,
+    damageLight: 11,
+    damageHeavy: 20,
+    speed: 3.9,
+    aggression: 1.0,
+    introLine: 'Canteen ka champion kaun hai? Aao dekhte hain!',
+    introLineHi: 'कैंटीन का चैंपियन कौन है? आओ देखते हैं!',
+    winLine: 'Aaj se tum VIP guest ho!',
+    winLineHi: 'आज से तुम वीआईपी मेहमान हो!',
+    loseLine: 'Pehle paani piyo, phir rematch!',
+    loseLineHi: 'पहले पानी पियो, फिर रीमैच!',
+  },
+  durgesh: {
+    id: 'durgesh',
+    role: 'durgesh',
+    name: 'Durgesh "Duggu" Sir',
+    title: 'Humanities HOD · Scholar',
+    maxHp: 128,
+    damageLight: 10,
+    damageHeavy: 19,
+    speed: 4.05,
+    aggression: 0.98,
+    introLine: 'History ka ek round ho jaaye?',
+    introLineHi: 'इतिहास का एक राउंड हो जाए?',
+    winLine: 'Aaj tumne history bana di!',
+    winLineHi: 'आज तुमने इतिहास बना दिया!',
+    loseLine: 'Koi baat nahi, kal phir practice karenge.',
+    loseLineHi: 'कोई बात नहीं, कल फिर अभ्यास करेंगे।',
+  },
+};
+
+export const FIGHT_OPPONENT_IDS: FightOpponentId[] = [
+  'sports',
+  'maths',
+  'principal',
+  'coordinator',
+  'hindi',
+  'canteen',
+  'durgesh',
+];
+
+export const TEACHER_TASKS: Record<TeacherRole, TeacherTaskDef> = {
+  coordinator: {
+    title: 'Check Class 10-B',
+    description: 'Walk into Class 10-B and check that the room is ready.',
+    targetZone: 'Class 10-B',
+    x: -30.5,
+    z: 3.8,
+    reward: 150,
+  },
+  principal: {
+    title: 'Visit the Fees Counter',
+    description: 'Stop by the Fees Counter and inspect the front desk.',
+    targetZone: 'Fees Counter',
+    x: 7.4,
+    z: -23,
+    reward: 175,
+  },
+  sports: {
+    title: 'Walk the Campus Lap',
+    description: 'Cross the central courtyard and check the open campus.',
+    targetZone: 'Central Campus',
+    x: -5,
+    z: 2.5,
+    reward: 125,
+  },
+  maths: {
+    title: 'Check Class 12-C',
+    description: 'Visit Class 12-C and look over the classroom.',
+    targetZone: 'Class 12-C',
+    x: 16.4,
+    z: 3.8,
+    reward: 150,
+  },
+  hindi: {
+    title: 'Visit Class 10-C',
+    description: 'Go to Class 10-C and check the classroom board.',
+    targetZone: 'Class 10-C',
+    x: -30.5,
+    z: 14.8,
+    reward: 150,
+  },
+  canteen: {
+    title: 'Check the Bus Lane',
+    description: 'Walk down Freedom Road and check the school bus lane.',
+    targetZone: 'Freedom Road',
+    x: 0,
+    z: -66,
+    reward: 150,
+  },
+  durgesh: {
+    title: 'Visit Class 12-D',
+    description: 'Go to Class 12-D and check the humanities room.',
+    targetZone: 'Class 12-D',
+    x: 16.4,
+    z: -7.2,
+    reward: 150,
+  },
 };
 
 // Dedicated 1v1 Fight Arena right inside the open-air Central CAMPUS Courtyard!
@@ -469,55 +675,6 @@ export const LOCKERS: LockerDef[] = [
   { id: 'locker-12b', x: 36.1, z: -13.05, rotY: 0, label: 'Almirah (Class 12-B)' },
   { id: 'locker-12b1', x: 36.1, z: -2.05, rotY: 0, label: 'Almirah (Class 12-B1)' },
   { id: 'locker-12a', x: 36.1, z: 8.95, rotY: 0, label: 'Almirah (Class 12-A)' },
-];
-
-export const INITIAL_PICKUPS: PickupDef[] = [
-  // 3 REQUIRED GATE KEYS
-  {
-    id: 'key-principal',
-    kind: 'key',
-    name: 'Principal Master Key',
-    hint: 'School Entrance Left → Principal Office',
-    x: -14.2,
-    z: -24.2,
-    y: 1.38,
-  },
-  {
-    id: 'key-fees',
-    kind: 'key',
-    name: 'Fees Counter Key',
-    hint: 'School Entrance Right → Fees Counter',
-    x: 11.4,
-    z: -23.0,
-    y: 1.32,
-  },
-  {
-    id: 'key-class12',
-    kind: 'key',
-    name: 'Class 12 Wing Key',
-    hint: 'East Corridor → Class 12-C',
-    x: 16.4,
-    z: 2.5,
-    y: 1.32,
-  },
-
-  // 6 STEEL TIFFINS (Throwable distractions)
-  { id: 'tiffin-1', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: -25.8, z: -8.5, y: 0.45 },
-  { id: 'tiffin-2', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: -23.0, z: -16.5, y: 0.45 },
-  { id: 'tiffin-3', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: 24.2, z: -5.5, y: 0.45 },
-  { id: 'tiffin-4', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: 24.2, z: 12.0, y: 0.45 },
-  { id: 'tiffin-5', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: -22.5, z: 21.5, y: 0.45 },
-  { id: 'tiffin-6', kind: 'tiffin', name: 'Steel Tiffin', hint: 'Press F to throw & distract', x: -5.0, z: 12.5, y: 0.45 },
-
-  // 8 HOT SAMOSAS (Stamina refill + score bonus)
-  { id: 'samosa-1', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: -1.0, z: -22.5, y: 0.45 },
-  { id: 'samosa-2', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: 7.4, z: -21.2, y: 1.48 },
-  { id: 'samosa-3', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: -34.8, z: 2.5, y: 0.45 },
-  { id: 'samosa-4', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: -30.0, z: 28.0, y: 0.45 },
-  { id: 'samosa-5', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: -14.5, z: 28.0, y: 0.45 },
-  { id: 'samosa-6', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: 24.2, z: 2.5, y: 0.45 },
-  { id: 'samosa-7', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: 36.3, z: 13.5, y: 0.45 },
-  { id: 'samosa-8', kind: 'samosa', name: 'Garama-garam Samosa', hint: '+Stamina & +150 pts', x: -5.0, z: -6.0, y: 0.45 },
 ];
 
 export const TEACHER_CONFIGS: TeacherConfig[] = [
@@ -555,8 +712,8 @@ export const TEACHER_CONFIGS: TeacherConfig[] = [
       'पहले अटेंडेंस लगाओ और अपना आई डी कार्ड दिखाओ!',
     ],
     chaseLines: ['Ruko! Register mein naam likhunga!'],
-    investigateLines: ['Awaz kahan se aayi? Kaun tiffin gira raha hai?'],
-    investigateLinesHi: ['यह आवाज़ कहाँ से आई? कौन टिफिन गिरा रहा है?'],
+    investigateLines: ['Awaz kahan se aayi? Kaun school mein ghoom raha hai?'],
+    investigateLinesHi: ['यह आवाज़ कहाँ से आई? स्कूल में कौन घूम रहा है?'],
     catchLine: 'Coordinator ne pakad liya! Seedha Class mein baitho!',
     catchLineHi: 'कोऑर्डिनेटर ने पकड़ लिया! सीधे क्लास में जाकर बैठो!',
   },
@@ -638,8 +795,8 @@ export const TEACHER_CONFIGS: TeacherConfig[] = [
       'भागो मत! उमाकांत सर आ गए हैं!',
     ],
     chaseLines: ['Pakad ke pachaas push-ups karwaunga!'],
-    investigateLines: ['Oye! Steel tiffin kisne fenka?!'],
-    investigateLinesHi: ['ओए! यह स्टील का टिफिन किसने फेंका?'],
+    investigateLines: ['Oye! Class chhod ke kaun ghoom raha hai?'],
+    investigateLinesHi: ['ओए! क्लास छोड़कर कौन घूम रहा है?'],
     catchLine: 'Umakant Sir: "Abhi 200 sit-ups maaro! Bunk cancel!"',
     catchLineHi: 'उमाकांत सर बोले: अभी दो सौ उठक बैठक लगाओ! बंक कैंसिल!',
   },
@@ -764,7 +921,23 @@ export const TEACHER_CONFIGS: TeacherConfig[] = [
 ];
 
 export function getZoneLabel(x: number, z: number): string {
-  if (z < -41.0) return 'Freedom Road!';
+  if (z < -41.0) {
+    if (Math.abs(x) < 20 && z >= -140) return 'Freedom Road';
+    if (z < -130) return 'North Boulevard';
+    if (x < -120) return 'West Market';
+    if (x > 120) return 'East Market';
+    return 'Academy District';
+  }
+  if (z > 34.4) {
+    if (x < -120) return 'West Market';
+    if (x > 120) return 'East Market';
+    return 'Garden District';
+  }
+  if (x < -38.0 || x > 38.0) {
+    if (x < -120) return 'West Market';
+    if (x > 120) return 'East Market';
+    return 'Academy District';
+  }
   if (z < -27.0) return 'School Main Yard';
   if (z < -19.0) {
     if (x < -7.5) return 'Principal Office';
@@ -934,6 +1107,12 @@ export const EXPLORE_ZONES: string[] = [
   'Boys Washroom',
   'Girls Washroom',
   'School Main Yard',
+  'Freedom Road',
+  'North Boulevard',
+  'West Market',
+  'East Market',
+  'Academy District',
+  'Garden District',
 ];
 
 export function normalizeExploreZone(label: string): string {

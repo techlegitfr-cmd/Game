@@ -20,6 +20,7 @@ export class MemeAudioEngine {
   private lastVoiceAt = 0;
   private lastVineBoomAt = 0;
   private lastWhistleAt = 0;
+  private lastClassroomChatterAt = -8;
   private distCurve = makeDistortionCurve(24);
   private selectedHindiVoice: SpeechSynthesisVoice | null = null;
   private selectedFallbackVoice: SpeechSynthesisVoice | null = null;
@@ -480,6 +481,39 @@ export class MemeAudioEngine {
     g.connect(bus);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  public updateClassroomAmbience(insideClassroom: boolean): void {
+    if (!insideClassroom || this.muted || !this.ctx || !this.getBus()) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastClassroomChatterAt < 6.5) return;
+    this.lastClassroomChatterAt = now;
+
+    const duration = 0.9;
+    const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * duration), this.ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 0.18;
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const lowPass = this.ctx.createBiquadFilter();
+    lowPass.type = 'lowpass';
+    lowPass.frequency.value = 1450;
+    const highPass = this.ctx.createBiquadFilter();
+    highPass.type = 'highpass';
+    highPass.frequency.value = 260;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.014, now + 0.12);
+    gain.gain.setValueAtTime(0.014, now + 0.48);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    source.connect(highPass);
+    highPass.connect(lowPass);
+    lowPass.connect(gain);
+    gain.connect(this.getBus()!);
+    source.start(now);
+    source.stop(now + duration);
   }
 
   public playHeartbeat(intensity: number): void {

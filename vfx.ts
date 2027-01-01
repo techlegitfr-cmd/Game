@@ -346,7 +346,7 @@ interface BurstParticle {
  * - Moonlit ambient dust motes across corridors & courtyard
  * - Golden pulsing fireflies around campus lawns & trees
  * - Hot billowing steam particles rising from the Indoor Samosa Canteen
- * - Dynamic spark bursts (Steel Tiffin impact, Key & Samosa pickups)
+ * - Dynamic impact bursts for fight and world interactions
  */
 export class CampusParticleSystem {
   public readonly group = new THREE.Group();
@@ -485,7 +485,7 @@ export class CampusParticleSystem {
     this.steamPoints.frustumCulled = false;
     this.group.add(this.steamPoints);
 
-    // 4) Dynamic Burst Sparks (Steel Tiffin clang, Key / Samosa pickup bursts)
+    // 4) Dynamic burst sparks for fights and environmental events.
     this.burstPositions = new Float32Array(this.maxBurst * 3);
     this.burstColors = new Float32Array(this.maxBurst * 3);
     for (let i = 0; i < this.maxBurst; i++) {

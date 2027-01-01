@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { GATE_POS, MAP_WALLS, WORLD_HALF } from './map';
+import { GATE_POS, OPEN_WORLD_BUILDINGS, OPEN_WORLD_ROADS } from './map';
 import { HudSnapshot } from './types';
 
 interface MinimapProps {
@@ -16,170 +16,147 @@ export function Minimap({ hud }: MinimapProps) {
     if (!ctx) return;
 
     const size = canvas.width;
-    const span = WORLD_HALF * 2;
-    const scale = size / span;
-    const toX = (wx: number) => (wx + WORLD_HALF) * scale;
-    const toY = (wz: number) => (wz + WORLD_HALF) * scale;
+    const center = size / 2;
+    const scale = size / 240;
+    const { x: px, z: pz, yaw } = hud.player;
+    const toRadar = (x: number, z: number) => {
+      const dx = x - px;
+      const dz = z - pz;
+      return {
+        x: center + (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * scale,
+        y: center + (-dx * Math.sin(yaw) + dz * Math.cos(yaw)) * scale,
+      };
+    };
 
     ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(center, center, center - 2, 0, Math.PI * 2);
+    ctx.clip();
 
-    const background = ctx.createLinearGradient(0, 0, size, size);
-    background.addColorStop(0, '#0b1725');
-    background.addColorStop(1, '#07101a');
+    const background = ctx.createRadialGradient(center, center, 8, center, center, center);
+    background.addColorStop(0, '#182a35');
+    background.addColorStop(1, '#09131d');
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, size, size);
 
-    // Blueprint grid and school footprints
-    ctx.save();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.08)';
-    ctx.lineWidth = 0.7;
-    for (let coord = -40; coord <= 40; coord += 8) {
+    for (const road of OPEN_WORLD_ROADS) {
+      const start = toRadar(road.x1, road.z1);
+      const end = toRadar(road.x2, road.z2);
+      ctx.strokeStyle = road.width >= 12 ? '#69747a' : '#505d64';
+      ctx.lineWidth = Math.max(2, road.width * scale);
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(toX(coord), 0);
-      ctx.lineTo(toX(coord), size);
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, toY(coord));
-      ctx.lineTo(size, toY(coord));
+      ctx.strokeStyle = 'rgba(230, 219, 171, 0.6)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([3, 5]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
 
-    const footprints = [
-      { x1: -36, z1: -14, x2: -25, z2: 19, color: 'rgba(245, 158, 11, 0.13)' },
-      { x1: 11, z1: -14, x2: 22, z2: 19, color: 'rgba(56, 189, 248, 0.13)' },
-      { x1: 26.5, z1: -14, x2: 37.5, z2: 19, color: 'rgba(96, 165, 250, 0.12)' },
-      { x1: -21, z1: -27, x2: 19, z2: -19, color: 'rgba(217, 30, 42, 0.17)' },
-      { x1: -36, z1: 19, x2: -9, z2: 24, color: 'rgba(148, 163, 184, 0.12)' },
-      { x1: -36, z1: 24, x2: -25, z2: 34.2, color: 'rgba(56, 189, 248, 0.15)' },
-      { x1: -20, z1: 24, x2: -9, z2: 34.2, color: 'rgba(244, 114, 182, 0.14)' },
-    ];
-    for (const room of footprints) {
-      ctx.fillStyle = room.color;
-      ctx.fillRect(
-        toX(room.x1),
-        toY(room.z1),
-        (room.x2 - room.x1) * scale,
-        (room.z2 - room.z1) * scale,
-      );
-    }
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
-    ctx.fillRect(toX(-21), toY(-14), 32 * scale, 33 * scale);
-
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.setLineDash([3, 3]);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(toX(-38), toY(-41), 76 * scale, 75.4 * scale);
-    ctx.restore();
-
-    // Walls with a restrained cool glow
-    for (const w of MAP_WALLS) {
-      if (w.kind === 'low_desk' || w.kind === 'counter' || w.kind === 'pc_desk') {
-        ctx.fillStyle = w.kind === 'pc_desk' ? 'rgba(56, 189, 248, 0.66)' : 'rgba(148, 163, 184, 0.5)';
-      } else if (w.kind === 'bars' || w.kind === 'fence') {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.7)';
-      } else if (w.kind === 'open_window_wall' || w.kind === 'glass_wall') {
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.74)';
-      } else {
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
-      }
-      ctx.fillRect(
-        toX(w.x - w.w * 0.5),
-        toY(w.z - w.d * 0.5),
-        Math.max(1.5, w.w * scale),
-        Math.max(1.5, w.d * scale),
-      );
-    }
-
-    // Main gate glow and north marker
-    ctx.save();
-    ctx.shadowColor = hud.gateOpen ? '#4ade80' : '#fb7185';
-    ctx.shadowBlur = 7;
-    ctx.fillStyle = hud.gateOpen ? '#4ade80' : '#fb7185';
-    ctx.fillRect(toX(GATE_POS.x - 3.0), toY(GATE_POS.z - 0.5), 6.0 * scale, Math.max(3, 1.0 * scale));
-    ctx.restore();
-
-    // Steel Almirah lockers
-    ctx.fillStyle = '#60a5fa';
-    for (const l of hud.lockers) {
-      ctx.fillRect(toX(l.x) - 2.5, toY(l.z) - 2.5, 5, 5);
-    }
-
-    // Pickups
-    for (const p of hud.pickups) {
-      const px = toX(p.x);
-      const py = toY(p.z);
-      if (p.kind === 'key') {
-        ctx.fillStyle = '#fcda69';
-        ctx.beginPath();
-        ctx.moveTo(px, py - 4.5);
-        ctx.lineTo(px + 4.5, py);
-        ctx.lineTo(px, py + 4.5);
-        ctx.lineTo(px - 4.5, py);
-        ctx.closePath();
-        ctx.fill();
-      } else if (p.kind === 'samosa') {
-        ctx.fillStyle = '#fb923c';
-        ctx.beginPath();
-        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(px - 2, py - 2, 4, 4);
-      }
-    }
-
-    // Teachers
-    for (const t of hud.teachers) {
-      const tx = toX(t.x);
-      const ty = toY(t.z);
-      ctx.fillStyle = t.state === 'chase' ? '#fb7185' : t.state === 'investigate' ? '#fbbf24' : t.color;
+    for (const building of OPEN_WORLD_BUILDINGS) {
+      const corners = [
+        toRadar(building.x - building.w / 2, building.z - building.d / 2),
+        toRadar(building.x + building.w / 2, building.z - building.d / 2),
+        toRadar(building.x + building.w / 2, building.z + building.d / 2),
+        toRadar(building.x - building.w / 2, building.z + building.d / 2),
+      ];
+      ctx.fillStyle = '#b2a28a';
+      ctx.strokeStyle = 'rgba(24, 32, 38, 0.75)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(tx, ty, 3.3, 0, Math.PI * 2);
+      ctx.moveTo(corners[0].x, corners[0].y);
+      for (let i = 1; i < corners.length; i++) ctx.lineTo(corners[i].x, corners[i].y);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+    }
 
-      // Heading tick
-      const hx = tx + Math.sin(t.yaw ?? 0) * 6;
-      const hy = ty + Math.cos(t.yaw ?? 0) * 6;
+    const schoolCorners = [
+      toRadar(-38, -41),
+      toRadar(38, -41),
+      toRadar(38, 34.4),
+      toRadar(-38, 34.4),
+    ];
+    ctx.fillStyle = 'rgba(197, 66, 62, 0.8)';
+    ctx.strokeStyle = '#f2c276';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(schoolCorners[0].x, schoolCorners[0].y);
+    for (let i = 1; i < schoolCorners.length; i++) ctx.lineTo(schoolCorners[i].x, schoolCorners[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const gate = toRadar(GATE_POS.x, GATE_POS.z);
+    ctx.fillStyle = hud.gateOpen ? '#4ade80' : '#fb7185';
+    ctx.beginPath();
+    ctx.arc(gate.x, gate.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (const teacher of hud.teachers) {
+      const point = toRadar(teacher.x, teacher.z);
+      ctx.fillStyle = teacher.state === 'chase' ? '#fb7185' : teacher.state === 'investigate' ? '#fbbf24' : teacher.color;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 3.1, 0, Math.PI * 2);
+      ctx.fill();
       ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(point.x, point.y);
+      ctx.lineTo(point.x + Math.sin(teacher.yaw ?? 0) * 5, point.y + Math.cos(teacher.yaw ?? 0) * 5);
+      ctx.stroke();
+    }
+
+    if (hud.activeTask) {
+      const taskPoint = toRadar(hud.activeTask.x, hud.activeTask.z);
+      ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(hx, hy);
+      ctx.arc(taskPoint.x, taskPoint.y, 7, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(taskPoint.x, taskPoint.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Player arrow
-    const plx = toX(hud.player.x);
-    const ply = toY(hud.player.z);
+    ctx.restore();
+
     ctx.save();
-    ctx.translate(plx, ply);
-    // Player forward vector is (-sin(yaw), -cos(yaw))
-    ctx.rotate(-hud.player.yaw);
+    ctx.translate(center, center);
     ctx.shadowColor = '#f8fafc';
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = 9;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(0, -5.5);
-    ctx.lineTo(4, 4.5);
-    ctx.lineTo(0, 2.2);
-    ctx.lineTo(-4, 4.5);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5, 5);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(-5, 5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(center, center, center - 1, 0, Math.PI * 2);
+    ctx.stroke();
   }, [hud]);
 
   return (
-    <div
-      className="w-[178px] rounded-xl border border-cyan-300/25 bg-[#08121e]/90 p-2 shadow-[0_8px_28px_rgba(2,8,18,0.6)] backdrop-blur-md"
-    >
+    <div className="w-[178px] rounded-xl border border-cyan-300/25 bg-[#08121e]/90 p-2 shadow-[0_8px_28px_rgba(2,8,18,0.6)] backdrop-blur-md">
       <div className="mb-1.5 flex items-center justify-between px-0.5">
-        <span className="text-[9px] font-extrabold tracking-[0.18em] text-cyan-100">CAMPUS RADAR</span>
+        <span className="text-[9px] font-extrabold tracking-[0.18em] text-cyan-100">OPEN WORLD</span>
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
       </div>
-      <canvas ref={canvasRef} width={164} height={164} className="block rounded-lg border border-white/10" />
+      <canvas ref={canvasRef} width={164} height={164} className="block rounded-full border border-white/10" />
       <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[9px] font-semibold">
         <span className="truncate text-slate-200">{hud.zoneLabel}</span>
-        <span className="shrink-0 text-rose-300">{hud.gateOpen ? 'GATE OPEN' : 'GATE'}</span>
+        <span className="shrink-0 text-amber-300">{hud.activeTask ? 'TASK' : 'FREE ROAM'}</span>
       </div>
     </div>
   );
