@@ -288,8 +288,6 @@ export class BunkpurGameEngine {
   private flagMesh: THREE.Mesh | null = null;
   private flagCloth: ClothSim | null = null;
   private curtainCloths: Array<{ sim: ClothSim; windDirX: number; windDirZ: number }> = [];
-  private prevClothPx = PLAYER_SPAWN.x;
-  private prevClothPz = PLAYER_SPAWN.z;
   private gateLeft!: THREE.Group;
   private gateRight!: THREE.Group;
   private gateLockGlow!: THREE.Mesh;
@@ -1463,7 +1461,7 @@ export class BunkpurGameEngine {
         this.scene.add(frame);
       }
       const rig = def.classroomDoor
-        ? createSingleLeafDoorModel(def.width, def.height, def.hingeSide)
+        ? createSingleLeafDoorModel(def.width, def.height, def.hingeSide, this.textures)
         : createInteractiveDoorModel(def.width, def.height, def.kind);
       rig.root.position.set(def.x, 0, def.z);
       rig.root.rotation.y = def.axis === 'z' ? Math.PI / 2 : 0;
@@ -1725,7 +1723,7 @@ export class BunkpurGameEngine {
     teacher.rig.root.updateMatrixWorld(true);
     teacher.rig.root.attach(teacher.rig.alertLight);
 
-    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale)
+    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale, true)
       .then((avatar) => {
         if (this.disposed || !this.teachers.includes(teacher)) {
           avatar.dispose();
@@ -1773,7 +1771,7 @@ export class BunkpurGameEngine {
       scale: isFemale ? 0.94 : 0.96,
       withBackpack: true,
       castShadows: this.quality !== 'low',
-      withDynamicCloth: true,
+      withDynamicCloth: false,
     });
     this.playerRig.bodyRoot.visible = false;
     this.playerRig.root.position.set(this.px, 0, this.pz);
@@ -1787,7 +1785,7 @@ export class BunkpurGameEngine {
     const requestId = this.avatarRequestId;
     const rig = this.playerRig;
     const avatarId = this.playerGender === 'male' ? 'arjun' : 'ananya';
-    void KitCharacterAvatar.load(avatarId, !this.isSoftwareGl && this.quality !== 'low')
+    void KitCharacterAvatar.load(avatarId, !this.isSoftwareGl && this.quality !== 'low', 1, true)
       .then((avatar) => {
         if (this.disposed || requestId !== this.avatarRequestId || rig !== this.playerRig) {
           avatar.dispose();
@@ -2947,44 +2945,6 @@ export class BunkpurGameEngine {
         c.sim.step(dt, this.totalTime, c.windDirX * windGust, 0.25, c.windDirZ * windGust);
       }
     }
-    // Player flowing tie/scarf/dupatta responding to player velocity + turning!
-    if (this.playerRig && this.playerRig.cloths.length > 0) {
-      const pvx = (this.px - this.prevClothPx) / Math.max(dt, 0.008);
-      const pvz = (this.pz - this.prevClothPz) / Math.max(dt, 0.008);
-      const speed = Math.min(8.5, Math.hypot(pvx, pvz));
-      for (let i = 0; i < this.playerRig.cloths.length; i++) {
-        const ca = this.playerRig.cloths[i];
-        ca.sim.step(
-          dt,
-          this.totalTime,
-          Math.sin(this.totalTime * 1.6 + i) * 1.1,
-          0.35,
-          (ca.baseAccelZ ?? 0) - speed * 1.15,
-          0,
-          0,
-          -speed * 0.65,
-        );
-      }
-    }
-    this.prevClothPx = this.px;
-    this.prevClothPz = this.pz;
-
-    // Patrolling / teaching teacher flowing ties, blazer coat tails & shawls!
-    for (let i = 0; i < this.teachers.length; i++) {
-      const t = this.teachers[i];
-      const tSpeed = t.state === 'chase' ? t.cfg.chaseSpeed : t.cfg.duty === 'teach' ? 0.3 : t.cfg.patrolSpeed;
-      for (let j = 0; j < t.rig.cloths.length; j++) {
-        const ca = t.rig.cloths[j];
-        ca.sim.step(
-          dt,
-          this.totalTime,
-          Math.sin(this.totalTime * 1.5 + i + j) * 0.85,
-          0.2,
-          (ca.baseAccelZ ?? 0) - tSpeed * 0.75,
-        );
-      }
-    }
-
     // Animate gate swinging open
     if (this.gateOpen && this.gateOpenAmount < 1) {
       this.gateOpenAmount = Math.min(1, this.gateOpenAmount + dt * 0.9);
@@ -3785,7 +3745,7 @@ export class BunkpurGameEngine {
     const avatarId = TEACHER_AVATARS[role];
     const scale = role === 'principal' ? 1.08 : role === 'coordinator' || role === 'durgesh' ? 1.06 : 1;
 
-    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale)
+    void KitCharacterAvatar.load(avatarId, this.quality !== 'low', scale, true)
       .then((avatar) => {
         if (
           this.disposed ||

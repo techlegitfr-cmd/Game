@@ -5,6 +5,10 @@ import { transformSync } from 'esbuild';
 import test from 'node:test';
 
 const avatarIds = ['ananya', 'arjun', 'kabir', 'meera', 'rohan', 'zoya'] as const;
+const animations = ['idle', 'walk', 'run', 'sit'].map((name) => ({
+  name,
+  clone: () => ({ name, tracks: [] }),
+}));
 
 function loadAvatarApi(loadAsync: (url: string) => Promise<unknown>) {
   const source = readFileSync(fileURLToPath(new URL('../KitCharacterAvatar.ts', import.meta.url)), 'utf8');
@@ -23,6 +27,7 @@ function loadAvatarApi(loadAsync: (url: string) => Promise<unknown>) {
     ...avatarIds.map((id) => `${id}Url`),
     'THREE',
     'clone',
+    'requiredMotions',
     javascript,
   )(
     module.exports,
@@ -31,6 +36,7 @@ function loadAvatarApi(loadAsync: (url: string) => Promise<unknown>) {
     ...avatarIds,
     {},
     (value: unknown) => value,
+    ['idle', 'walk', 'run', 'sit'],
   );
   return module.exports.KitCharacterAvatar as {
     preload(ids?: readonly (typeof avatarIds)[number][]): Promise<void>;
@@ -52,7 +58,7 @@ test('preload deduplicates concurrent and repeated avatar requests', async () =>
     loaded.push(url);
     if (loaded.length === avatarIds.length) notifyAllStarted();
     await loadGate;
-    return { animations: [] };
+    return { animations };
   });
 
   const preloadAll = Avatar.preloadAll();
@@ -69,10 +75,21 @@ test('preload surfaces loader errors and allows a failed avatar to retry', async
   let kabirAttempts = 0;
   const Avatar = loadAvatarApi(async (url) => {
     if (url === 'kabir' && kabirAttempts++ === 0) throw loadError;
-    return { animations: [] };
+    return { animations };
   });
 
   await assert.rejects(Avatar.preloadAll(), (error) => error === loadError);
   await Avatar.preload(['kabir']);
   assert.equal(kabirAttempts, 2);
+});
+
+test('preload rejects a character missing a required locomotion animation', async () => {
+  let attempts = 0;
+  const Avatar = loadAvatarApi(async () => ({
+    animations: attempts++ === 0 ? animations.filter((clip) => clip.name !== 'walk') : animations,
+  }));
+
+  await assert.rejects(Avatar.preload(['meera']), /missing its "walk" animation/);
+  await Avatar.preload(['meera']);
+  assert.equal(attempts, 2);
 });

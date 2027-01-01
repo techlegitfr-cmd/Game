@@ -346,28 +346,28 @@ export const INTERACTIVE_DOORS: InteractiveDoorDef[] = [
   { id: 'door-fees', label: 'Fees Counter Door', x: 12.85, z: -19.0, width: 3.2, height: 3.4, axis: 'x', kind: 'wood', swingDir: -1, defaultOpen: true },
 
   // Left Wing classrooms: single-leaf front/back doors swing inward.
-  { id: 'door-10a-front', label: 'Class 10-A Front Door', x: -25.0, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-10a-back', label: 'Class 10-A Back Door', x: -25.0, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-10b-front', label: 'Class 10-B Front Door', x: -25.0, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-10b-back', label: 'Class 10-B Back Door', x: -25.0, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-10c-front', label: 'Class 10-C Front Door', x: -25.0, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-10c-back', label: 'Class 10-C Back Door', x: -25.0, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10a-front', label: 'Class 10-A Front Door', x: -25.0, z: -11.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10a-back', label: 'Class 10-A Back Door', x: -25.0, z: -5.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10b-front', label: 'Class 10-B Front Door', x: -25.0, z: -0.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10b-back', label: 'Class 10-B Back Door', x: -25.0, z: 5.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10c-front', label: 'Class 10-C Front Door', x: -25.0, z: 10.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-10c-back', label: 'Class 10-C Back Door', x: -25.0, z: 16.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
 
   // Right Wing inner classrooms open toward the west.
-  { id: 'door-12d-front', label: 'Class 12-D Front Door', x: 22.0, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-12d-back', label: 'Class 12-D Back Door', x: 22.0, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-12c-front', label: 'Class 12-C Front Door', x: 22.0, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-12c-back', label: 'Class 12-C Back Door', x: 22.0, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-12a1-front', label: 'Class 12-A1 Front Door', x: 22.0, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
-  { id: 'door-12a1-back', label: 'Class 12-A1 Back Door', x: 22.0, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12d-front', label: 'Class 12-D Front Door', x: 22.0, z: -11.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12d-back', label: 'Class 12-D Back Door', x: 22.0, z: -5.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12c-front', label: 'Class 12-C Front Door', x: 22.0, z: -0.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12c-back', label: 'Class 12-C Back Door', x: 22.0, z: 5.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12a1-front', label: 'Class 12-A1 Front Door', x: 22.0, z: 10.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
+  { id: 'door-12a1-back', label: 'Class 12-A1 Back Door', x: 22.0, z: 16.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: 1, defaultOpen: false, classroomDoor: true, inwardX: -1, hingeSide: -1 },
 
   // Right Wing outer classrooms open toward the east.
-  { id: 'door-12b-front', label: 'Class 12-B Front Door', x: 26.5, z: -11.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
-  { id: 'door-12b-back', label: 'Class 12-B Back Door', x: 26.5, z: -5.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
-  { id: 'door-12b1-front', label: 'Class 12-B1 Front Door', x: 26.5, z: -0.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
-  { id: 'door-12b1-back', label: 'Class 12-B1 Back Door', x: 26.5, z: 5.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
-  { id: 'door-12a-front', label: 'Class 12-A Front Door', x: 26.5, z: 10.75, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
-  { id: 'door-12a-back', label: 'Class 12-A Back Door', x: 26.5, z: 16.25, width: 2.7, height: 3.4, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b-front', label: 'Class 12-B Front Door', x: 26.5, z: -11.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b-back', label: 'Class 12-B Back Door', x: 26.5, z: -5.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b1-front', label: 'Class 12-B1 Front Door', x: 26.5, z: -0.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12b1-back', label: 'Class 12-B1 Back Door', x: 26.5, z: 5.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12a-front', label: 'Class 12-A Front Door', x: 26.5, z: 10.75, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
+  { id: 'door-12a-back', label: 'Class 12-A Back Door', x: 26.5, z: 16.25, width: 2.4, height: 3.2, axis: 'z', kind: 'wood', swingDir: -1, defaultOpen: false, classroomDoor: true, inwardX: 1, hingeSide: -1 },
 
   // Washrooms
   { id: 'door-bwash', label: 'Boys Washroom Door', x: -30.1, z: 24.0, width: 3.2, height: 3.4, axis: 'x', kind: 'wood', swingDir: 1, defaultOpen: false },

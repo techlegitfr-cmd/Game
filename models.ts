@@ -2755,6 +2755,7 @@ export function createSingleLeafDoorModel(
   width = 2.7,
   height = 3.4,
   hingeSide: -1 | 1 = -1,
+  woodTextures?: Pick<TextureLibrary, 'woodDesk' | 'woodDeskNormal' | 'woodDeskRough'>,
 ): InteractiveDoorRig {
   const root = new THREE.Group();
   const leftPivot = new THREE.Group();
@@ -2762,15 +2763,23 @@ export function createSingleLeafDoorModel(
   leftPivot.position.x = hingeSide * (width * 0.5 - 0.05);
 
   const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x7c4a26,
+    color: woodTextures ? 0xffffff : 0x7c4a26,
     roughness: 0.56,
     metalness: 0.06,
   });
   const panelMat = new THREE.MeshStandardMaterial({
-    color: 0x623719,
+    color: woodTextures ? 0xffffff : 0x623719,
     roughness: 0.62,
     metalness: 0.04,
   });
+  if (woodTextures) {
+    for (const material of [woodMat, panelMat]) {
+      material.map = woodTextures.woodDesk;
+      material.normalMap = woodTextures.woodDeskNormal;
+      material.roughnessMap = woodTextures.woodDeskRough;
+      material.needsUpdate = true;
+    }
+  }
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xeab308,
     metalness: 0.88,

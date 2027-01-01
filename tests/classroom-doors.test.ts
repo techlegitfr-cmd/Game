@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import test from 'node:test';
 import { INTERACTIVE_DOORS, MAP_WALLS } from '../map';
 import { createSingleLeafDoorModel } from '../models';
@@ -31,7 +32,8 @@ test('each classroom has two single-leaf doors that swing inward', () => {
     for (const door of doors) {
       assert.equal(door.x, room.x);
       assert.equal(door.axis, 'z');
-      assert.equal(door.width, 2.7);
+      assert.equal(door.width, 2.4);
+      assert.equal(door.height, 3.2);
       assert.equal(door.inwardX, room.inwardX);
       assert.equal(door.swingDir, (door.inwardX ?? -1) * (door.hingeSide ?? -1));
     }
@@ -61,9 +63,29 @@ test('classroom door openings remain wide enough for the player capsule', () => 
 });
 
 test('classroom door model has one inward-hinged leaf', () => {
-  const door = createSingleLeafDoorModel(2.7, 3.4, -1);
+  const door = createSingleLeafDoorModel(2.4, 3.2, -1);
 
   assert.ok(door.leftPivot.children.length > 0, 'hinged pivot should contain the door leaf');
   assert.equal(door.rightPivot.children.length, 0, 'classroom doors should not render a second leaf');
   assert.ok(door.leftPivot.position.x < 0, 'the hinge should be on the configured side');
+});
+
+test('classroom door wood uses the shared albedo, normal, and roughness textures', () => {
+  const woodTextures = {
+    woodDesk: new THREE.Texture(),
+    woodDeskNormal: new THREE.Texture(),
+    woodDeskRough: new THREE.Texture(),
+  };
+  const door = createSingleLeafDoorModel(2.4, 3.2, -1, woodTextures);
+  const materials = door.leftPivot.children
+    .filter((child): child is THREE.Mesh => child instanceof THREE.Mesh)
+    .map((mesh) => mesh.material)
+    .filter((material): material is THREE.MeshStandardMaterial => material instanceof THREE.MeshStandardMaterial);
+
+  assert.ok(materials.length >= 2, 'door body and inset panels should have textured materials');
+  for (const material of materials.slice(0, 3)) {
+    assert.equal(material.map, woodTextures.woodDesk);
+    assert.equal(material.normalMap, woodTextures.woodDeskNormal);
+    assert.equal(material.roughnessMap, woodTextures.woodDeskRough);
+  }
 });
