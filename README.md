@@ -10,7 +10,7 @@ Push to `main`, open a pull request, push a `v*` tag, or run **Build Android APK
 
 ## Build locally
 
-Install Node.js 24, Java 21, and the Android SDK configured for API 37. Then run:
+Install Node.js 24, Java 21, and the Android SDK configured for API 36. Then run:
 
 ```sh
 npm ci
