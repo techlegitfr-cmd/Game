@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveCircleCollisions, TEACHER_CONFIGS } from '../map';
 
+test('rounding teachers have reduced vision range without changing classroom teacher range', () => {
+  const patrolTeachers = TEACHER_CONFIGS.filter((teacher) => teacher.duty === 'round');
+  const classroomTeachers = TEACHER_CONFIGS.filter((teacher) => teacher.duty === 'teach');
+
+  assert.equal(patrolTeachers.length, 3);
+  assert.ok(
+    patrolTeachers.every((teacher) => teacher.visionRange >= 8 && teacher.visionRange <= 10),
+  );
+  assert.ok(
+    classroomTeachers.every((teacher) => teacher.visionRange >= 5.5 && teacher.visionRange <= 5.8),
+  );
+});
+
 test('teacher patrol waypoints are reachable without crossing walls', () => {
   for (const teacher of TEACHER_CONFIGS) {
     for (let index = 0; index < teacher.waypoints.length; index += 1) {

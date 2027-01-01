@@ -51,6 +51,9 @@ const STORAGE_QUALITY = 'bunkpur_graphics_quality_v1';
 const STORAGE_STUDENT_NAME = 'bunkpur_student_name_v1';
 const STORAGE_GENDER = 'bunkpur_player_gender_v1';
 const STORAGE_SPAWN_ROOM = 'bunkpur_spawn_room_v1';
+const STORAGE_MOVE_SENSITIVITY = 'bunkpur_move_sensitivity_v1';
+const STORAGE_LOOK_SENSITIVITY = 'bunkpur_look_sensitivity_v1';
+const STORAGE_GYRO_ENABLED = 'bunkpur_gyro_enabled_v1';
 const MAX_JOY_RADIUS = 36;
 
 export function getJoystickInput(
@@ -78,6 +81,18 @@ export function trackPointerId(
   if (action === 'start') return activePointerId === null ? eventPointerId : activePointerId;
   if (activePointerId !== eventPointerId) return activePointerId;
   return action === 'end' ? null : activePointerId;
+}
+
+export function getGyroscopeAxes(
+  beta: number,
+  gamma: number,
+  screenAngle: number,
+): { yaw: number; pitch: number } {
+  const angle = ((Math.round(screenAngle / 90) * 90) % 360 + 360) % 360;
+  if (angle === 90) return { yaw: beta, pitch: -gamma };
+  if (angle === 180) return { yaw: -gamma, pitch: -beta };
+  if (angle === 270) return { yaw: -beta, pitch: gamma };
+  return { yaw: gamma, pitch: beta };
 }
 
 const GRAPHICS_OPTIONS: Array<{
@@ -144,6 +159,24 @@ function loadSavedSpawnRoom(): SpawnRoomId {
     // ignore storage errors
   }
   return '10b';
+}
+
+function loadSavedSensitivity(key: string): number {
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (Number.isFinite(saved) && saved >= 0.5 && saved <= 2) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 1;
+}
+
+function loadSavedGyroscope(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_GYRO_ENABLED) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 function detectMobileDevice(): boolean {
@@ -225,6 +258,14 @@ export default function App() {
   const [introMuted, setIntroMuted] = useState(false);
   const [voiceLabel, setVoiceLabel] = useState('Hindi');
   const [quality, setQuality] = useState<GraphicsQuality>(() => loadSavedQuality());
+  const [moveSensitivity, setMoveSensitivity] = useState(() =>
+    loadSavedSensitivity(STORAGE_MOVE_SENSITIVITY),
+  );
+  const [lookSensitivity, setLookSensitivity] = useState(() =>
+    loadSavedSensitivity(STORAGE_LOOK_SENSITIVITY),
+  );
+  const [gyroEnabled, setGyroEnabled] = useState(() => loadSavedGyroscope());
+  const [gyroStatus, setGyroStatus] = useState('');
   const [playerGender, setPlayerGender] = useState<CharacterGender>(() => loadSavedGender());
   const [spawnRoom, setSpawnRoom] = useState<SpawnRoomId>(() => loadSavedSpawnRoom());
   const [selectedMode, setSelectedMode] = useState<GameMode>('escape');
@@ -253,6 +294,8 @@ export default function App() {
     lx: 0,
     ly: 0,
   });
+  const gyroBaselineRef = useRef<{ yaw: number; pitch: number } | null>(null);
+  const gyroOffsetRef = useRef({ yaw: 0, pitch: 0 });
 
   // Reactive PC vs Phone & Portrait vs Landscape auto-detection
   useEffect(() => {
@@ -318,6 +361,64 @@ export default function App() {
     engineRef.current?.triggerVirtualAction('sprint', false);
   }, [hud?.phase]);
 
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!gyroEnabled || stage !== 'active' || settingsOpen || !engine) {
+      engine?.stopGyroscopeLook();
+      gyroBaselineRef.current = null;
+      gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+      return;
+    }
+
+    engine.startGyroscopeLook();
+    const resetBaseline = () => {
+      gyroBaselineRef.current = null;
+      gyroOffsetRef.current = { yaw: 0, pitch: 0 };
+      engine.recenterGyroscopeLook();
+    };
+    const handleOrientation = (event: DeviceOrientationEvent) => {
+      if (
+        typeof event.beta !== 'number' ||
+        typeof event.gamma !== 'number' ||
+        !Number.isFinite(event.beta) ||
+        !Number.isFinite(event.gamma)
+      ) {
+        return;
+      }
+      const screenAngle = window.screen.orientation?.angle ?? 0;
+      const axes = getGyroscopeAxes(event.beta, event.gamma, screenAngle);
+      if (!gyroBaselineRef.current) {
+        gyroBaselineRef.current = axes;
+        setGyroStatus('Gyroscope active · tilt to look');
+        return;
+      }
+
+      const baseline = gyroBaselineRef.current;
+      const targetYaw =
+        Math.max(-60, Math.min(60, axes.yaw - baseline.yaw)) * (Math.PI / 180);
+      const targetPitch =
+        Math.max(-60, Math.min(60, axes.pitch - baseline.pitch)) * (Math.PI / 180);
+      const previous = gyroOffsetRef.current;
+      const smoothed = {
+        yaw: previous.yaw + (targetYaw - previous.yaw) * 0.22,
+        pitch: previous.pitch + (targetPitch - previous.pitch) * 0.22,
+      };
+      gyroOffsetRef.current = smoothed;
+      engine.setGyroscopeLookAngles(smoothed.yaw, smoothed.pitch);
+    };
+
+    window.addEventListener('deviceorientation', handleOrientation);
+    window.addEventListener('orientationchange', resetBaseline);
+    window.screen.orientation?.addEventListener?.('change', resetBaseline);
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation);
+      window.removeEventListener('orientationchange', resetBaseline);
+      window.screen.orientation?.removeEventListener?.('change', resetBaseline);
+      engine.stopGyroscopeLook();
+      gyroBaselineRef.current = null;
+    };
+  }, [gyroEnabled, settingsOpen, stage]);
+
 
 
   const handleChangeQuality = (next: GraphicsQuality) => {
@@ -328,6 +429,68 @@ export default function App() {
       // ignore storage errors
     }
     engineRef.current?.setGraphicsQuality(next);
+  };
+
+  const handleChangeSensitivity = (kind: 'move' | 'look', value: number) => {
+    const next = Number.isFinite(value) ? Math.min(2, Math.max(0.5, value)) : 1;
+    const key = kind === 'move' ? STORAGE_MOVE_SENSITIVITY : STORAGE_LOOK_SENSITIVITY;
+    if (kind === 'move') {
+      setMoveSensitivity(next);
+      engineRef.current?.setMovementSensitivity(next);
+    } else {
+      setLookSensitivity(next);
+      engineRef.current?.setLookSensitivity(next);
+    }
+    try {
+      localStorage.setItem(key, String(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleToggleGyroscope = async () => {
+    if (gyroEnabled) {
+      setGyroEnabled(false);
+      setGyroStatus('Gyroscope off');
+      try {
+        localStorage.setItem(STORAGE_GYRO_ENABLED, 'false');
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    if (typeof DeviceOrientationEvent === 'undefined') {
+      setGyroStatus('This browser does not support device motion.');
+      return;
+    }
+    if (!window.isSecureContext) {
+      setGyroStatus('Gyroscope needs HTTPS or localhost.');
+      return;
+    }
+
+    const orientationApi = DeviceOrientationEvent as typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    try {
+      if (typeof orientationApi.requestPermission === 'function') {
+        const permission = await orientationApi.requestPermission();
+        if (permission !== 'granted') {
+          setGyroStatus('Motion permission was not granted.');
+          return;
+        }
+      }
+      setGyroEnabled(true);
+      setGyroStatus('Gyroscope enabled · tilt to look');
+      try {
+        localStorage.setItem(STORAGE_GYRO_ENABLED, 'true');
+      } catch {
+        // ignore storage errors
+      }
+    } catch (error: unknown) {
+      console.warn('Unable to request gyroscope permission.', error);
+      setGyroStatus('Could not access motion sensor. Check browser permissions.');
+    }
   };
 
   const handleCycleQuality = () => {
@@ -494,6 +657,8 @@ export default function App() {
         deferInit: true,
         muted: startMuted,
         quality,
+        movementSensitivity: moveSensitivity,
+        lookSensitivity,
         mode: launchMode,
         fightOpponent: selectedOpponent,
         studentName: cleanName || 'Student',
@@ -617,7 +782,7 @@ export default function App() {
   return (
     <div
       className={`relative h-[100dvh] w-screen overflow-hidden bg-[#070b12] text-slate-100 select-none ${
-        stage === 'intro' ? 'menu-touch-scroll' : 'game-touch-lock'
+        stage === 'intro' || settingsOpen ? 'menu-touch-scroll' : 'game-touch-lock'
       }`}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -2061,11 +2226,14 @@ export default function App() {
       {/* === GRAPHICS & AUDIO SETTINGS MODAL (live switching without reload) === */}
       {settingsOpen && (
         <div
-          className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-[#060911]/78 px-4"
+          className="menu-scroll pointer-events-auto absolute inset-0 z-40 flex items-start justify-center overflow-y-auto overflow-x-hidden bg-[#060911]/78 px-4 py-4 sm:items-center"
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded border border-[#d91e2a]/60 bg-[#101724] p-6 shadow-[0_24px_70px_rgba(0,0,0,0.8)]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Game settings"
+            className="menu-scroll my-auto max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overflow-x-hidden rounded border border-[#d91e2a]/60 bg-[#101724] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.8)] sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -2114,6 +2282,74 @@ export default function App() {
                   );
                 })}
               </div>
+            </div>
+
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">
+                TOUCH CONTROLS
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleToggleGyroscope()}
+                aria-pressed={gyroEnabled}
+                className={`mt-3 flex w-full items-center justify-between rounded border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
+                  gyroEnabled
+                    ? 'border-[#fde047]/70 bg-[#fde047]/10 text-white'
+                    : 'border-white/15 bg-white/5 text-slate-200 hover:border-white/30 hover:bg-white/10'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-[#fde047]" />
+                  Gyroscope look
+                </span>
+                <span className="text-[11px] font-bold text-[#fde047]">
+                  {gyroEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+              <p role="status" className="mt-1 text-[11px] text-slate-400">
+                {gyroStatus || 'Tilt your phone to look around; motion permission may be required.'}
+              </p>
+              <label className="mt-3 block">
+                <span className="flex items-center justify-between gap-3 text-xs font-medium text-slate-200">
+                  <span>Joystick movement</span>
+                  <span className="font-mono-num text-[#fde047]">
+                    {Math.round(moveSensitivity * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.1"
+                  value={moveSensitivity}
+                  onChange={(event) =>
+                    handleChangeSensitivity('move', Number(event.currentTarget.value))
+                  }
+                  aria-label="Joystick movement sensitivity"
+                  className="mt-2 h-5 w-full cursor-pointer accent-[#fde047]"
+                />
+              </label>
+              <label className="mt-3 block">
+                <span className="flex items-center justify-between gap-3 text-xs font-medium text-slate-200">
+                  <span>Camera look</span>
+                  <span className="font-mono-num text-[#fde047]">
+                    {Math.round(lookSensitivity * 100)}%
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.1"
+                  value={lookSensitivity}
+                  onChange={(event) =>
+                    handleChangeSensitivity('look', Number(event.currentTarget.value))
+                  }
+                  aria-label="Camera look sensitivity"
+                  className="mt-2 h-5 w-full cursor-pointer accent-[#fde047]"
+                />
+              </label>
+              <p className="mt-1 text-[11px] text-slate-400">Adjust from 50% to 200%.</p>
             </div>
 
             <div className="mt-4 border-t border-white/10 pt-4">

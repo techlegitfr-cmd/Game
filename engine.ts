@@ -218,14 +218,21 @@ export interface LoadProgress {
 
 export const PLAYER_COLLISION_RADIUS = 0.26;
 
-export function normalizeVirtualMove(x: number, z: number): { x: number; z: number } {
+export function normalizeVirtualMove(
+  x: number,
+  z: number,
+  sensitivity = 1,
+): { x: number; z: number } {
   const inputX = Number.isFinite(x) ? x : 0;
   const inputZ = Number.isFinite(z) ? z : 0;
-  const magnitude = Math.hypot(inputX, inputZ);
-  const scale = magnitude > 1 ? 1 / magnitude : 1;
+  const movementGain = Number.isFinite(sensitivity) ? Math.min(2, Math.max(0.5, sensitivity)) : 1;
+  const scaledX = inputX * movementGain;
+  const scaledZ = inputZ * movementGain;
+  const magnitude = Math.hypot(scaledX, scaledZ);
+  const clampScale = magnitude > 1 ? 1 / magnitude : 1;
   return {
-    x: Math.max(-1, Math.min(1, inputX * scale)),
-    z: Math.max(-1, Math.min(1, inputZ * scale)),
+    x: Math.max(-1, Math.min(1, scaledX * clampScale)),
+    z: Math.max(-1, Math.min(1, scaledZ * clampScale)),
   };
 }
 
@@ -423,7 +430,13 @@ export class BunkpurGameEngine {
   private lastDragX = 0;
   private lastDragY = 0;
   private virtualMove = { x: 0, z: 0 };
+  private rawVirtualMove = { x: 0, z: 0 };
   private virtualSprint = false;
+  private movementSensitivity = 1;
+  private lookSensitivity = 1;
+  private gyroLookActive = false;
+  private gyroBaseYaw = 0;
+  private gyroBasePitch = 0;
   private lastManualLookAt = -10;
 
   // Bound event listeners
@@ -444,6 +457,8 @@ export class BunkpurGameEngine {
       deferInit?: boolean;
       muted?: boolean;
       quality?: GraphicsQuality;
+      movementSensitivity?: number;
+      lookSensitivity?: number;
       mode?: GameMode;
       fightOpponent?: FightOpponentId;
       studentName?: string;
@@ -455,6 +470,8 @@ export class BunkpurGameEngine {
     this.onHudUpdate = onHudUpdate;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.quality = options?.quality ?? 'max';
+    this.movementSensitivity = this.clampSensitivity(options?.movementSensitivity ?? 1);
+    this.lookSensitivity = this.clampSensitivity(options?.lookSensitivity ?? 1);
     this.mode = options?.mode ?? 'escape';
     this.fightOpponentId = options?.fightOpponent ?? 'sports';
     this.playerGender = options?.playerGender ?? 'male';
@@ -2175,8 +2192,7 @@ export class BunkpurGameEngine {
   public startGame(lockPointer = true): void {
     this.audio.unlock();
     this.resetWorld();
-    this.virtualMove.x = 0;
-    this.virtualMove.z = 0;
+    this.setVirtualMove(0, 0);
     this.virtualSprint = false;
     this.phase = 'playing';
     this.audio.playSchoolBell();
@@ -2223,8 +2239,7 @@ export class BunkpurGameEngine {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
     this.keys.clear();
-    this.virtualMove.x = 0;
-    this.virtualMove.z = 0;
+    this.setVirtualMove(0, 0);
     this.virtualSprint = false;
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
@@ -2369,16 +2384,82 @@ export class BunkpurGameEngine {
   }
 
   public setVirtualMove(x: number, z: number): void {
-    const move = normalizeVirtualMove(x, z);
+    this.rawVirtualMove.x = Number.isFinite(x) ? x : 0;
+    this.rawVirtualMove.z = Number.isFinite(z) ? z : 0;
+    const move = normalizeVirtualMove(
+      this.rawVirtualMove.x,
+      this.rawVirtualMove.z,
+      this.movementSensitivity,
+    );
     this.virtualMove.x = move.x;
     this.virtualMove.z = move.z;
+  }
+
+  public setMovementSensitivity(sensitivity: number): void {
+    this.movementSensitivity = this.clampSensitivity(sensitivity);
+    this.setVirtualMove(this.rawVirtualMove.x, this.rawVirtualMove.z);
+  }
+
+  public setLookSensitivity(sensitivity: number): void {
+    this.lookSensitivity = this.clampSensitivity(sensitivity);
+  }
+
+  public startGyroscopeLook(): void {
+    this.gyroBaseYaw = this.pyaw;
+    this.gyroBasePitch = this.ppitch;
+    this.gyroLookActive = true;
+  }
+
+  public stopGyroscopeLook(): void {
+    this.gyroLookActive = false;
+  }
+
+  public recenterGyroscopeLook(): void {
+    if (!this.gyroLookActive) return;
+    this.gyroBaseYaw = this.pyaw;
+    this.gyroBasePitch = this.ppitch;
+  }
+
+  public setGyroscopeLookAngles(yawOffset: number, pitchOffset: number): void {
+    if (!this.gyroLookActive || this.phase !== 'playing') return;
+    this.lastManualLookAt = this.totalTime;
+    this.pyaw = this.gyroBaseYaw - yawOffset * this.lookSensitivity;
+    this.ppitch = THREE.MathUtils.clamp(
+      this.gyroBasePitch - pitchOffset * this.lookSensitivity,
+      -0.75,
+      0.75,
+    );
+  }
+
+  private clampSensitivity(sensitivity: number): number {
+    return Number.isFinite(sensitivity) ? THREE.MathUtils.clamp(sensitivity, 0.5, 2) : 1;
+  }
+
+  private applyManualLookDelta(
+    dx: number,
+    dy: number,
+    yawScale: number,
+    pitchScale: number,
+    pitchLimit: number,
+  ): void {
+    const yawDelta = dx * yawScale * this.lookSensitivity;
+    const pitchDelta = dy * pitchScale * this.lookSensitivity;
+    this.pyaw -= yawDelta;
+    this.ppitch = THREE.MathUtils.clamp(this.ppitch - pitchDelta, -pitchLimit, pitchLimit);
+    if (this.gyroLookActive) {
+      this.gyroBaseYaw -= yawDelta;
+      this.gyroBasePitch = THREE.MathUtils.clamp(
+        this.gyroBasePitch - pitchDelta,
+        -pitchLimit,
+        pitchLimit,
+      );
+    }
   }
 
   public setVirtualLookDelta(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
     this.lastManualLookAt = this.totalTime;
-    this.pyaw -= dx * 0.0055;
-    this.ppitch = THREE.MathUtils.clamp(this.ppitch - dy * 0.004, -0.75, 0.75);
+    this.applyManualLookDelta(dx, dy, 0.0055, 0.004, 0.75);
   }
 
   public triggerVirtualAction(action: 'crouch' | 'sprint' | 'interact' | 'throw', down = true): void {
@@ -2592,16 +2673,14 @@ export class BunkpurGameEngine {
     if (this.phase !== 'playing') return;
     if (this.pointerLocked) {
       this.lastManualLookAt = this.totalTime;
-      this.pyaw -= e.movementX * 0.0024;
-      this.ppitch = THREE.MathUtils.clamp(this.ppitch - e.movementY * 0.0021, -0.72, 0.72);
+      this.applyManualLookDelta(e.movementX, e.movementY, 0.0024, 0.0021, 0.72);
     } else if (this.isDraggingLook) {
       this.lastManualLookAt = this.totalTime;
       const dx = e.clientX - this.lastDragX;
       const dy = e.clientY - this.lastDragY;
       this.lastDragX = e.clientX;
       this.lastDragY = e.clientY;
-      this.pyaw -= dx * 0.0045;
-      this.ppitch = THREE.MathUtils.clamp(this.ppitch - dy * 0.0038, -0.72, 0.72);
+      this.applyManualLookDelta(dx, dy, 0.0045, 0.0038, 0.72);
     }
   }
 
@@ -3590,21 +3669,25 @@ export class BunkpurGameEngine {
       t.rig.beamMat.uniforms.uTime.value = this.totalTime;
       if (t.state === 'chase') {
         t.rig.coneMat.color.setHex(0xef4444);
-        t.rig.coneMat.opacity = 0.09;
+        t.rig.coneMat.opacity = 0.04;
         t.rig.beamMat.uniforms.uColor.value.setHex(0xff3344);
-        t.rig.beamMat.uniforms.uOpacity.value = 0.06;
+        t.rig.beamMat.uniforms.uOpacity.value = 0.025;
         t.rig.alertLight.visible = true;
-        (t.rig.alertLight.material as THREE.MeshStandardMaterial).color.setHex(0xef4444);
-        (t.rig.alertLight.material as THREE.MeshStandardMaterial).emissive.setHex(0xdc2626);
+        const alertMaterial = t.rig.alertLight.material as THREE.MeshStandardMaterial;
+        alertMaterial.color.setHex(0xef4444);
+        alertMaterial.emissive.setHex(0xdc2626);
+        alertMaterial.emissiveIntensity = 0.65;
         t.rig.alertLight.rotation.y += dt * 4;
       } else if (t.state === 'investigate') {
         t.rig.coneMat.color.setHex(0xfbbf24);
-        t.rig.coneMat.opacity = 0.065;
+        t.rig.coneMat.opacity = 0.03;
         t.rig.beamMat.uniforms.uColor.value.setHex(0xffcf54);
-        t.rig.beamMat.uniforms.uOpacity.value = 0.04;
+        t.rig.beamMat.uniforms.uOpacity.value = 0.018;
         t.rig.alertLight.visible = true;
-        (t.rig.alertLight.material as THREE.MeshStandardMaterial).color.setHex(0xfbbf24);
-        (t.rig.alertLight.material as THREE.MeshStandardMaterial).emissive.setHex(0xd97706);
+        const alertMaterial = t.rig.alertLight.material as THREE.MeshStandardMaterial;
+        alertMaterial.color.setHex(0xfbbf24);
+        alertMaterial.emissive.setHex(0xd97706);
+        alertMaterial.emissiveIntensity = 0.45;
         t.rig.alertLight.rotation.y += dt * 2.5;
       } else if (isTeachingDuty) {
         // Subtle calm marker in bright daylight
@@ -3639,8 +3722,7 @@ export class BunkpurGameEngine {
     this.caughtByName = t.cfg.name;
     this.caughtLine = inter.question;
     this.keys.clear();
-    this.virtualMove.x = 0;
-    this.virtualMove.z = 0;
+    this.setVirtualMove(0, 0);
     this.virtualSprint = false;
     this.damageFlash = 0.72;
     this.shakeAmp = 0.85;

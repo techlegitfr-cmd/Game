@@ -498,7 +498,7 @@ export function createTeacherModel(
   const coneMat = new THREE.MeshBasicMaterial({
     color: coneHex,
     transparent: true,
-    opacity: 0.11,
+    opacity: 0.035,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1056,15 +1056,18 @@ export function createTeacherModel(
 
   // Emissive overhead alert diamond
   const alertLight = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.14, 1),
+    new THREE.OctahedronGeometry(0.14, 0),
     new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xf59e0b,
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 0.5,
+      transparent: true,
+      opacity: 0.55,
       roughness: 0.2,
     }),
   );
   alertLight.position.set(0, 2.46, 0);
+  alertLight.scale.setScalar(0.7);
   alertLight.visible = false;
   bodyRoot.add(alertLight);
 

@@ -33,9 +33,15 @@ const getJoystickInput = appHelpers.getJoystickInput as (
 const trackPointerId = appHelpers.trackPointerId as (
   ...args: (number | null | string)[]
 ) => number | null;
+const getGyroscopeAxes = appHelpers.getGyroscopeAxes as (
+  beta: number,
+  gamma: number,
+  screenAngle: number,
+) => { yaw: number; pitch: number };
 const normalizeVirtualMove = engineHelpers.normalizeVirtualMove as (
   x: number,
   z: number,
+  sensitivity?: number,
 ) => { x: number; z: number };
 
 test('joystick keeps analog magnitude and clamps diagonals to the radius', () => {
@@ -53,6 +59,21 @@ test('virtual movement caps diagonal direction without losing partial input', ()
   const diagonal = normalizeVirtualMove(1, 1);
   assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.z) - 1) < 1e-10);
   assert.ok(Math.abs(diagonal.x - diagonal.z) < 1e-10);
+});
+
+test('joystick sensitivity scales partial movement and keeps full input capped', () => {
+  assert.deepEqual(normalizeVirtualMove(0.5, 0, 0.5), { x: 0.25, z: 0 });
+  assert.deepEqual(normalizeVirtualMove(0.5, 0, 1.5), { x: 0.75, z: 0 });
+  assert.deepEqual(normalizeVirtualMove(0.8, 0, 2), { x: 1, z: 0 });
+  assert.deepEqual(normalizeVirtualMove(0.5, 0, Number.NaN), { x: 0.5, z: 0 });
+});
+
+test('gyroscope axes rotate correctly with device screen orientation', () => {
+  assert.deepEqual(getGyroscopeAxes(-4, 8, 0), { yaw: 8, pitch: -4 });
+  assert.deepEqual(getGyroscopeAxes(-4, 8, 90), { yaw: -4, pitch: -8 });
+  assert.deepEqual(getGyroscopeAxes(-4, 8, 180), { yaw: -8, pitch: 4 });
+  assert.deepEqual(getGyroscopeAxes(-4, 8, 270), { yaw: 4, pitch: 8 });
+  assert.deepEqual(getGyroscopeAxes(-4, 8, 450), { yaw: -4, pitch: -8 });
 });
 
 test('joystick pointer ownership ignores other pointers and resets only on its own end', () => {
