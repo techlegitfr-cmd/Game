@@ -1471,7 +1471,7 @@ export function createGateModel(textures: TextureLibrary): {
 } {
   const root = new THREE.Group();
   const ironMat = new THREE.MeshPhysicalMaterial({ color: 0x1e242c, roughness: 0.32, metalness: 0.88, clearcoat: 0.3 });
-  const spikeMat = new THREE.MeshPhysicalMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.95 });
+  const panelMat = new THREE.MeshPhysicalMaterial({ color: 0x46515e, roughness: 0.38, metalness: 0.9, clearcoat: 0.24 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.68, metalness: 0.04 });
   const redMat = new THREE.MeshPhysicalMaterial({ color: 0xd91e2a, roughness: 0.42, metalness: 0.1, clearcoat: 0.35 });
 
@@ -1481,27 +1481,30 @@ export function createGateModel(textures: TextureLibrary): {
     const doorW = 2.92;
     const doorH = 4.6;
     const sign = -side;
+    const doorPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(doorW - 0.12, doorH - 0.12, 0.18),
+      panelMat,
+    );
+    doorPanel.position.set(sign * (doorW - 0.12) * 0.5, doorH * 0.5, 0);
+    doorPanel.castShadow = true;
+    doorPanel.receiveShadow = true;
+    pivot.add(doorPanel);
 
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.18, 0.14), ironMat);
-    topRail.position.set(sign * doorW * 0.5, doorH - 0.15, 0);
-    const midRail = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.14, 0.12), ironMat);
-    midRail.position.set(sign * doorW * 0.5, 2.2, 0);
-    const botRail = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.22, 0.14), ironMat);
-    botRail.position.set(sign * doorW * 0.5, 0.18, 0);
-    pivot.add(topRail, midRail, botRail);
-
-    const barCount = 9;
-    for (let i = 0; i < barCount; i++) {
-      const bx = sign * (0.2 + (i * (doorW - 0.4)) / (barCount - 1));
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, doorH, 16), ironMat);
-      bar.position.set(bx, doorH * 0.5, 0);
-      bar.castShadow = true;
-      pivot.add(bar);
-
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 12), spikeMat);
-      spike.position.set(bx, doorH + 0.13, 0);
-      pivot.add(spike);
+    for (const y of [0.34, 1.48, 2.62, 3.76, 4.42]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(doorW, y === 0.34 || y === 4.42 ? 0.16 : 0.09, 0.24),
+        ironMat,
+      );
+      rail.position.set(sign * doorW * 0.5, y, 0);
+      pivot.add(rail);
     }
+
+    const handle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.62, 0.12),
+      ironMat,
+    );
+    handle.position.set(sign * 0.4, 2.2, 0.16);
+    pivot.add(handle);
     return pivot;
   };
 

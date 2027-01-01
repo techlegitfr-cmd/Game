@@ -6,7 +6,7 @@ import { transformSync } from 'esbuild';
 import {
   CLASS_BENCHES,
   INTERACTIVE_DOORS,
-  PLAYER_SPAWN,
+  SPAWN_ROOMS,
   resolveCircleCollisions,
 } from '../map';
 
@@ -32,6 +32,11 @@ const movePlayerWithCollisions = movementHelpers.movePlayerWithCollisions as (
   radius: number,
   resolvePosition: (x: number, z: number) => { x: number; z: number },
 ) => { x: number; z: number };
+const class10bSpawn =
+  SPAWN_ROOMS.find((room) => room.id === '10b') ??
+  (() => {
+    throw new Error('Class 10-B spawn should remain available for the collision regression');
+  })();
 
 function walkToBackDoor(radius: number): { x: number; z: number } {
   const backDoor = INTERACTIVE_DOORS.find((door) => door.id === 'door-10b-back');
@@ -49,10 +54,10 @@ function walkToBackDoor(radius: number): { x: number; z: number } {
   // The regression path uses the back door after it has been opened.
   const resolve = (x: number, z: number) => resolveCircleCollisions(x, z, radius, false);
   const aislePosition = movePlayerWithCollisions(
-    PLAYER_SPAWN.x,
-    PLAYER_SPAWN.z,
+    class10bSpawn.x,
+    class10bSpawn.z,
     0,
-    aisleZ - PLAYER_SPAWN.z,
+    aisleZ - class10bSpawn.z,
     radius,
     resolve,
   );
@@ -66,12 +71,12 @@ function walkToBackDoor(radius: number): { x: number; z: number } {
   );
 }
 
-test('default Class 10-B spawn can exit through its paired back door aisle', () => {
+test('Class 10-B corridor spawn can exit through its paired back door aisle', () => {
   const frontDoor = INTERACTIVE_DOORS.find((door) => door.id === 'door-10b-front');
   const backDoor = INTERACTIVE_DOORS.find((door) => door.id === 'door-10b-back');
   assert.ok(frontDoor && backDoor, 'Class 10-B front and back doors should be present');
-  assert.equal(PLAYER_SPAWN.x, -30.5);
-  assert.equal(PLAYER_SPAWN.z, 3.8);
+  assert.equal(class10bSpawn.x, -30.5);
+  assert.equal(class10bSpawn.z, 3.8);
 
   const oldRadiusPosition = walkToBackDoor(0.44);
   assert.ok(oldRadiusPosition.x < -29.5, 'The former collider should be stopped by the bench row');

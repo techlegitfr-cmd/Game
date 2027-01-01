@@ -13,7 +13,7 @@ export const WALL_HEIGHT = 4.6;
 export const GATE_POS = { x: 0, z: -41.0 };
 export const CAMPUS_GATE_POS = { x: -5.0, z: -14.0 };
 export const SCHOOL_ENTRANCE_Z = -27.0;
-export const PLAYER_SPAWN = { x: -30.5, z: 3.8, yaw: 0 }; // default: Class 10-B center aisle facing North blackboard
+export const PLAYER_SPAWN = { x: 0, z: -44.2, yaw: Math.PI };
 
 export const SPAWN_ROOMS: SpawnRoomDef[] = [
   { id: '10a', label: 'Class 10-A', shortLabel: '10-A', wing: 'Left Wing', x: -30.5, z: -7.2, yaw: 0 },
@@ -186,8 +186,8 @@ const BENCH_WALLS: WallBox[] = CLASS_BENCHES.map((b) => {
 
 export const MAP_WALLS: WallBox[] = [
   // === OUTER NORTH CAMPUS YARD & MAIN GATE (z = -41.0, x ∈ [-38, 38]) ===
-  wall('outer-n-w', -38, -41.0, -3.5, -41.0, 0.8, 4.4, 'fence'),
-  wall('outer-n-e', 3.5, -41.0, 38, -41.0, 0.8, 4.4, 'fence'),
+  wall('outer-n-w', -38, -41.0, -3.5, -41.0, 0.8, 4.4, 'solid'),
+  wall('outer-n-e', 3.5, -41.0, 38, -41.0, 0.8, 4.4, 'solid'),
   { id: 'gate-pillar-l', x: -3.6, z: -41.0, w: 1.35, d: 1.35, h: 6.4, y: 0, kind: 'pillar', blocksVision: true, blocksMove: true },
   { id: 'gate-pillar-r', x: 3.6, z: -41.0, w: 1.35, d: 1.35, h: 6.4, y: 0, kind: 'pillar', blocksVision: true, blocksMove: true },
   wall('outer-yard-w', -38, -41.0, -38, -27.0, 0.8, 4.4, 'solid'),
@@ -842,8 +842,7 @@ export function resolveCircleCollisions(
     }
   }
 
-  // Outer North Main Gate stays closed so the student stays inside the enclosed school campus!
-  if (!gateOpen || true) {
+  if (!gateOpen) {
     const minX = -3.3;
     const maxX = 3.3;
     const minZ = -41.35;

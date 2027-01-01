@@ -1,6 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveCircleCollisions, TEACHER_CONFIGS } from '../map';
+import {
+  GATE_POS,
+  MAP_WALLS,
+  PLAYER_SPAWN,
+  resolveCircleCollisions,
+  TEACHER_CONFIGS,
+} from '../map';
+
+test('default spawn is just outside the school entrance and gate collision respects its open state', () => {
+  assert.equal(PLAYER_SPAWN.x, GATE_POS.x);
+  assert.ok(PLAYER_SPAWN.z < GATE_POS.z);
+  const outerNorthWalls = MAP_WALLS.filter(
+    (wall) => wall.id === 'outer-n-w' || wall.id === 'outer-n-e',
+  );
+  assert.equal(outerNorthWalls.length, 2);
+  assert.ok(outerNorthWalls.every((wall) => wall.kind === 'solid'));
+
+  let blockedPosition = { x: 0, z: -41.6 };
+  let openPosition = { x: 0, z: -41.6 };
+  for (let step = 0; step < 20; step += 1) {
+    blockedPosition = resolveCircleCollisions(0, blockedPosition.z + 0.1, 0.46, false);
+    openPosition = resolveCircleCollisions(0, openPosition.z + 0.1, 0.46, true);
+  }
+
+  assert.ok(blockedPosition.z < GATE_POS.z);
+  assert.ok(openPosition.z > GATE_POS.z);
+});
 
 test('rounding teachers have reduced vision range without changing classroom teacher range', () => {
   const patrolTeachers = TEACHER_CONFIGS.filter((teacher) => teacher.duty === 'round');

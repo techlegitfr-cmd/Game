@@ -159,11 +159,20 @@ interface WorldDamagePopup {
 
 interface SeatedClassmate {
   seatId: string;
+  roomId: string;
+  gender: CharacterGender;
   rig: StudentRig;
   phase: number;
   avatar: KitCharacterAvatar | null;
   animationAccumulator: number;
+  lunchState: 'class' | 'to-restroom' | 'restroom' | 'returning' | 'lunch';
+  lunchPath: Array<{ x: number; z: number }>;
+  lunchWaypoint: number;
+  lunchDelay: number;
+  lunchWait: number;
 }
+
+const SCHOOL_BELL_INTERVAL = 5 * 60;
 
 const STUDENT_AVATARS: Record<CharacterGender, readonly KitAvatarId[]> = {
   male: ['arjun', 'rohan', 'kabir'],
@@ -349,7 +358,8 @@ export class BunkpurGameEngine {
   private preHidePos = { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z };
   private stepTimer = 0;
   private heartbeatTimer = 0;
-  private bellTimer = 18;
+  private bellTimer = SCHOOL_BELL_INTERVAL;
+  private schoolBellCount = 0;
   private bobPhase = 0;
   private walkAnimCycle = 0;
   private shakeAmp = 0;
@@ -359,7 +369,7 @@ export class BunkpurGameEngine {
   // === 1v1 WITH TEACHER FIGHT STATE ===
   private studentName = 'Student';
   private playerGender: CharacterGender = 'male';
-  private spawnRoom: SpawnRoomId = '10b';
+  private spawnRoom: SpawnRoomId | null = null;
   private fightArenaGroup: THREE.Group | null = null;
   private fightOpponentId: FightOpponentId = 'sports';
   private fightTeacherRig: TeacherRig | null = null;
@@ -419,7 +429,6 @@ export class BunkpurGameEngine {
   private discoveredZones = new Set<string>();
   private allZonesExplored = false;
   private victoryDismissed = false;
-  private gateJokeCooldown = 0;
   private bestTimeSec: number | null = null;
   private bestScore = 0;
 
@@ -475,7 +484,7 @@ export class BunkpurGameEngine {
     this.mode = options?.mode ?? 'escape';
     this.fightOpponentId = options?.fightOpponent ?? 'sports';
     this.playerGender = options?.playerGender ?? 'male';
-    this.spawnRoom = options?.spawnRoom ?? '10b';
+    this.spawnRoom = options?.spawnRoom ?? null;
     const cleanName = options?.studentName?.trim();
     if (cleanName) this.studentName = cleanName.slice(0, 18);
     this.loadBestRecords();
@@ -1963,10 +1972,17 @@ export class BunkpurGameEngine {
       this.scene.add(rig.root);
       const classmate: SeatedClassmate = {
         seatId: seat.id,
+        roomId: seat.id.split('-')[2],
+        gender: entry.gender,
         rig,
         phase: idx * 1.37,
         avatar: null,
         animationAccumulator: 0,
+        lunchState: 'class',
+        lunchPath: [],
+        lunchWaypoint: 0,
+        lunchDelay: 0,
+        lunchWait: 0,
       };
       this.seatedClassmates.push(classmate);
       const avatarId = STUDENT_AVATARS[entry.gender][idx % STUDENT_AVATARS[entry.gender].length];
@@ -1979,7 +1995,12 @@ export class BunkpurGameEngine {
           classmate.avatar = avatar;
           avatar.setCastShadows(false);
           rig.root.add(avatar.root);
-          avatar.setMotion('sit', 0.86 + (idx % 5) * 0.04);
+          avatar.setMotion(
+            classmate.lunchState === 'to-restroom' || classmate.lunchState === 'returning'
+              ? 'walk'
+              : 'sit',
+            0.86 + (idx % 5) * 0.04,
+          );
           avatar.update(idx * 0.12);
         })
         .catch((error: unknown) => this.reportAvatarLoadFailure(avatarId, error));
@@ -2323,8 +2344,8 @@ export class BunkpurGameEngine {
           true,
         );
       } else {
-        // Send student back to their selected spawn classroom & let them try bunking again!
-        const sp = getSpawnPoint(this.spawnRoom);
+        // Return the student to their current spawn and let them try again.
+        const sp = this.spawnRoom ? getSpawnPoint(this.spawnRoom) : PLAYER_SPAWN;
         this.seatedOn = null;
         this.hiddenLocker = null;
         this.px = sp.x;
@@ -2342,7 +2363,7 @@ export class BunkpurGameEngine {
         this.phase = 'playing';
         this.showCaption(
           `CAUGHT LYING! (${this.strikes}/${this.maxStrikes})`,
-          `${tName}: "${chosen.reply}" — Wapas class bhej diya!`,
+          `${tName}: "${chosen.reply}" — Wapas school gate par bhej diya!`,
           'loss',
         );
         this.audio.speakHindi(chosen.replyHi, chosen.reply, tRole, true);
@@ -2489,7 +2510,7 @@ export class BunkpurGameEngine {
   }
 
   private resetWorld(): void {
-    const sp = getSpawnPoint(this.spawnRoom);
+    const sp = this.spawnRoom ? getSpawnPoint(this.spawnRoom) : PLAYER_SPAWN;
     this.px = sp.x;
     this.pz = sp.z;
     this.pyaw = sp.yaw;
@@ -2540,10 +2561,22 @@ export class BunkpurGameEngine {
     }
     this.allZonesExplored = false;
     this.victoryDismissed = false;
-    this.gateJokeCooldown = 0;
     this.shakeAmp = 0;
     this.damageFlash = 0;
-    this.bellTimer = 22;
+    this.bellTimer = SCHOOL_BELL_INTERVAL;
+    this.schoolBellCount = 0;
+    for (const classmate of this.seatedClassmates) {
+      const seat = this.seats.find((entry) => entry.id === classmate.seatId);
+      if (!seat) continue;
+      classmate.rig.root.position.set(seat.x, 0, seat.z);
+      classmate.rig.root.rotation.y = seat.faceYaw;
+      classmate.lunchState = 'class';
+      classmate.lunchPath = [];
+      classmate.lunchWaypoint = 0;
+      classmate.lunchDelay = 0;
+      classmate.lunchWait = 0;
+      classmate.avatar?.setMotion('sit', 1);
+    }
     this.keys.clear();
     this.fightBlocking = false;
     this.fightPopups = [];
@@ -2853,16 +2886,15 @@ export class BunkpurGameEngine {
 
     const gateDist = Math.hypot(this.px - GATE_POS.x, this.pz - GATE_POS.z);
     if (gateDist < 3.4) {
+      this.gateOpen = !this.gateOpen;
+      const lockMaterial = this.gateLockGlow.material as THREE.MeshStandardMaterial;
+      lockMaterial.color.setHex(this.gateOpen ? 0x22c55e : 0xef4444);
+      lockMaterial.emissive.setHex(this.gateOpen ? 0x16a34a : 0xdc2626);
+      this.audio.playLockerToggle();
       this.showCaption(
-        'NO ESCAPE TODAY!',
-        'Ghar nahi jaana hai! Class bunk karke saare school zones explore karo!',
-        'meme',
-      );
-      this.audio.speakHindi(
-        'अरे अभी घर नहीं जाना! क्लास बंक करके पूरा स्कूल घूमना है!',
-        'Ghar nahi jaana! Abhi school explore karna hai!',
-        'narrator',
-        true,
+        'SCHOOL ENTRANCE',
+        this.gateOpen ? 'Steel gate opened. Welcome to school!' : 'Steel gate closed.',
+        'info',
       );
       return;
     }
@@ -3038,12 +3070,19 @@ export class BunkpurGameEngine {
         c.sim.step(dt, this.totalTime, c.windDirX * windGust, 0.25, c.windDirZ * windGust);
       }
     }
-    // Animate gate swinging open
-    if (this.gateOpen && this.gateOpenAmount < 1) {
-      this.gateOpenAmount = Math.min(1, this.gateOpenAmount + dt * 0.9);
+    this.gateOpenAmount = THREE.MathUtils.damp(
+      this.gateOpenAmount,
+      this.gateOpen ? 1 : 0,
+      3.8,
+      dt,
+    );
+    if (this.gateOpenAmount > 0.002) {
       const ang = this.gateOpenAmount * (Math.PI * 0.48);
       this.gateLeft.rotation.y = -ang;
       this.gateRight.rotation.y = ang;
+    } else {
+      this.gateLeft.rotation.y = 0;
+      this.gateRight.rotation.y = 0;
     }
 
     // Rotate pickups smoothly (in escape mode)
@@ -3089,12 +3128,31 @@ export class BunkpurGameEngine {
       } else {
         this.elapsedSec += dt;
         if (this.catchGraceTimer > 0) this.catchGraceTimer = Math.max(0, this.catchGraceTimer - dt);
-        if (this.gateJokeCooldown > 0) this.gateJokeCooldown = Math.max(0, this.gateJokeCooldown - dt);
-        this.bellTimer -= dt;
-        if (this.bellTimer <= 0) {
-          this.bellTimer = 34 + Math.random() * 14;
-          this.audio.playSchoolBell();
+        if (this.schoolBellCount < 8) {
+          this.bellTimer -= dt;
         }
+        if (this.schoolBellCount < 8 && this.bellTimer <= 0) {
+          this.schoolBellCount += 1;
+          this.bellTimer = SCHOOL_BELL_INTERVAL;
+          this.audio.playSchoolBell();
+          if (this.schoolBellCount === 4) {
+            this.startLunchRoutine();
+            this.showCaption(
+              'LUNCH BREAK · BELL 4/8',
+              'Students line up by gender and head to their separate washrooms.',
+              'info',
+            );
+          } else {
+            this.showCaption(
+              `SCHOOL BELL ${this.schoolBellCount}/8`,
+              this.schoolBellCount === 8
+                ? 'Last bell! School day is over.'
+                : `Period ${this.schoolBellCount} is starting.`,
+              'info',
+            );
+          }
+        }
+        this.updateLunchRoutine(dt);
         this.updatePlayer(dt);
         this.updateThrownTiffins(dt);
         this.updateTeachers(dt, false);
@@ -3140,7 +3198,30 @@ export class BunkpurGameEngine {
       classmate.animationAccumulator = 0;
 
       if (classmate.avatar) {
+        const walking =
+          classmate.lunchState === 'to-restroom' || classmate.lunchState === 'returning';
+        const motion = walking ? 'walk' : classmate.lunchState === 'restroom' ? 'idle' : 'sit';
+        classmate.avatar.setMotion(motion, walking ? 0.9 : 1);
         classmate.avatar.update(animationDt);
+        continue;
+      }
+
+      if (
+        classmate.lunchState === 'to-restroom' ||
+        classmate.lunchState === 'returning' ||
+        classmate.lunchState === 'restroom'
+      ) {
+        updateHumanoidAnimation(classmate.rig, {
+          action:
+            classmate.lunchState === 'restroom'
+              ? 'idle'
+              : 'walk',
+          cycle: this.totalTime * 8 + classmate.phase,
+          actionTime: 0,
+          actionDur: 0,
+          time: this.totalTime,
+          dt: animationDt,
+        });
         continue;
       }
 
@@ -3148,6 +3229,112 @@ export class BunkpurGameEngine {
       classmate.rig.torso.rotation.x = 0.08 + breath * 0.025;
       classmate.rig.head.rotation.x = 0.03 - breath * 0.018;
       classmate.rig.head.rotation.y = Math.sin(this.totalTime * 0.55 + classmate.phase * 1.7) * 0.08;
+    }
+  }
+
+  private startLunchRoutine(): void {
+    const doorIds = new Set(['door-bwash', 'door-gwash']);
+    this.doors.forEach((door) => {
+      if (door.def.classroomDoor || doorIds.has(door.def.id)) door.isOpen = true;
+    });
+
+    const nextInLine: Record<CharacterGender, number> = { male: 0, female: 0 };
+    for (const classmate of this.seatedClassmates) {
+      const linePosition = nextInLine[classmate.gender]++;
+      classmate.lunchPath = this.buildLunchPath(classmate, linePosition);
+      classmate.lunchWaypoint = 1;
+      classmate.lunchDelay = linePosition * 0.55;
+      classmate.lunchWait = 0;
+      classmate.lunchState = 'to-restroom';
+    }
+  }
+
+  private buildLunchPath(
+    classmate: SeatedClassmate,
+    linePosition: number,
+  ): Array<{ x: number; z: number }> {
+    const seat = this.seats.find((entry) => entry.id === classmate.seatId);
+    if (!seat) return [];
+
+    const roomCenterZ: Record<string, number> = {
+      '10a': -8.5, '10b': 2.5, '10c': 13.5,
+      '12d': -8.5, '12c': 2.5, '12a1': 13.5,
+      '12b': -8.5, '12b1': 2.5, '12a': 13.5,
+    };
+    const centerZ = roomCenterZ[classmate.roomId];
+    if (centerZ === undefined) return [];
+
+    const isLeftWing = classmate.roomId.startsWith('10');
+    const isOuterRightWing = ['12b', '12b1', '12a'].includes(classmate.roomId);
+    const wallX = isLeftWing ? -25 : isOuterRightWing ? 26.5 : 22;
+    const insideX = wallX + (isLeftWing || isOuterRightWing ? 0.8 : -0.8);
+    const aisleX = isLeftWing ? -30.5 : isOuterRightWing ? 32 : 16.4;
+    const corridorX = isLeftWing ? -23.2 : 24.2;
+    const restroomX = classmate.gender === 'male' ? -30.1 : -14.5;
+    const targetX = restroomX + ((linePosition % 5) - 2) * 0.7;
+    const targetZ = 26.2 + Math.floor(linePosition / 5) * 0.8;
+    const doorZ = centerZ - 2.75;
+
+    return [
+      { x: seat.x, z: seat.z },
+      { x: seat.x, z: seat.z + 0.58 },
+      { x: aisleX, z: seat.z + 0.58 },
+      { x: aisleX, z: doorZ },
+      { x: insideX, z: doorZ },
+      { x: corridorX, z: doorZ },
+      { x: corridorX, z: -16.5 },
+      { x: -23.2, z: -16.5 },
+      { x: -23.2, z: 20.8 },
+      { x: restroomX, z: 20.8 },
+      { x: restroomX, z: 22.4 },
+      { x: restroomX, z: 25.5 },
+      { x: targetX, z: targetZ },
+    ];
+  }
+
+  private updateLunchRoutine(dt: number): void {
+    for (const classmate of this.seatedClassmates) {
+      if (classmate.lunchState === 'class' || classmate.lunchState === 'lunch') continue;
+
+      if (classmate.lunchState === 'restroom') {
+        classmate.lunchWait -= dt;
+        if (classmate.lunchWait <= 0) {
+          classmate.lunchPath.reverse();
+          classmate.lunchWaypoint = 1;
+          classmate.lunchState = 'returning';
+        }
+        continue;
+      }
+
+      if (classmate.lunchDelay > 0) {
+        classmate.lunchDelay = Math.max(0, classmate.lunchDelay - dt);
+        continue;
+      }
+
+      const target = classmate.lunchPath[classmate.lunchWaypoint];
+      if (!target) {
+        if (classmate.lunchState === 'to-restroom') {
+          classmate.lunchState = 'restroom';
+          classmate.lunchWait = 35;
+        } else {
+          classmate.lunchState = 'lunch';
+          const seat = this.seats.find((entry) => entry.id === classmate.seatId);
+          if (seat) classmate.rig.root.rotation.y = seat.faceYaw;
+        }
+        continue;
+      }
+
+      const root = classmate.rig.root;
+      const dx = target.x - root.position.x;
+      const dz = target.z - root.position.z;
+      const distance = Math.hypot(dx, dz);
+      const step = Math.min(distance, dt * 2.2);
+      if (distance > 0.001) {
+        root.position.x += (dx / distance) * step;
+        root.position.z += (dz / distance) * step;
+        root.rotation.y = Math.atan2(dx, dz);
+      }
+      if (distance <= step + 0.04) classmate.lunchWaypoint += 1;
     }
   }
 
@@ -3249,7 +3436,7 @@ export class BunkpurGameEngine {
         moveDz,
         PLAYER_COLLISION_RADIUS,
         (x, z) => {
-          const resWall = resolveCircleCollisions(x, z, PLAYER_COLLISION_RADIUS, false);
+          const resWall = resolveCircleCollisions(x, z, PLAYER_COLLISION_RADIUS, this.gateOpen);
           return this.resolveDoorCollisions(resWall.x, resWall.z, PLAYER_COLLISION_RADIUS);
         },
       );
@@ -3736,15 +3923,6 @@ export class BunkpurGameEngine {
   }
 
   private checkExploreZones(): void {
-    // Keep student inside campus — playful reminder if walking near the outer road
-    if (this.pz < GATE_POS.z + 0.8) {
-      this.pz = GATE_POS.z + 0.85;
-      if (this.gateJokeCooldown <= 0) {
-        this.gateJokeCooldown = 5.0;
-        this.showCaption('NO ESCAPE!', 'Bahar nahi jaana! School ke andar hi explore karo!', 'meme');
-      }
-    }
-
     const zone = normalizeExploreZone(getZoneLabel(this.px, this.pz));
     if (EXPLORE_ZONES.includes(zone) && !this.discoveredZones.has(zone)) {
       this.discoveredZones.add(zone);
@@ -4610,7 +4788,7 @@ export class BunkpurGameEngine {
     }
     const gateDist = Math.hypot(this.px - GATE_POS.x, this.pz - GATE_POS.z);
     if (gateDist < 3.4) {
-      return 'Outer Gate Closed (Stay & Explore School!)';
+      return `Press E — ${this.gateOpen ? 'Close' : 'Open'} Steel School Gate`;
     }
     const locker = this.getNearestLocker(2.15);
     if (locker) return `Press E — Hide in ${locker.label}`;

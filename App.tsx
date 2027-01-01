@@ -32,14 +32,13 @@ import { AsciiCinematicIntro, AsciiCinematicIntroHandle } from './AsciiCinematic
 import { Minimap } from './Minimap';
 import { MemeAudioEngine } from './audio';
 import { BunkpurGameEngine, LoadProgress } from './engine';
-import { FIGHT_OPPONENTS, SPAWN_ROOMS } from './map';
+import { FIGHT_OPPONENTS } from './map';
 import {
   CharacterGender,
   FightOpponentId,
   GameMode,
   GraphicsQuality,
   HudSnapshot,
-  SpawnRoomId,
 } from './types';
 
 type AppStage = 'intro' | 'loading' | 'active';
@@ -50,7 +49,6 @@ const STORAGE_BEST_SCORE = 'bunkpur_best_score_v1';
 const STORAGE_QUALITY = 'bunkpur_graphics_quality_v1';
 const STORAGE_STUDENT_NAME = 'bunkpur_student_name_v1';
 const STORAGE_GENDER = 'bunkpur_player_gender_v1';
-const STORAGE_SPAWN_ROOM = 'bunkpur_spawn_room_v1';
 const STORAGE_MOVE_SENSITIVITY = 'bunkpur_move_sensitivity_v1';
 const STORAGE_LOOK_SENSITIVITY = 'bunkpur_look_sensitivity_v1';
 const STORAGE_GYRO_ENABLED = 'bunkpur_gyro_enabled_v1';
@@ -147,18 +145,6 @@ function loadSavedGender(): CharacterGender {
     // ignore storage errors
   }
   return 'male';
-}
-
-function loadSavedSpawnRoom(): SpawnRoomId {
-  try {
-    const raw = localStorage.getItem(STORAGE_SPAWN_ROOM);
-    if (raw && SPAWN_ROOMS.some((r) => r.id === raw)) {
-      return raw as SpawnRoomId;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return '10b';
 }
 
 function loadSavedSensitivity(key: string): number {
@@ -267,7 +253,6 @@ export default function App() {
   const [gyroEnabled, setGyroEnabled] = useState(() => loadSavedGyroscope());
   const [gyroStatus, setGyroStatus] = useState('');
   const [playerGender, setPlayerGender] = useState<CharacterGender>(() => loadSavedGender());
-  const [spawnRoom, setSpawnRoom] = useState<SpawnRoomId>(() => loadSavedSpawnRoom());
   const [selectedMode, setSelectedMode] = useState<GameMode>('escape');
   const [selectedOpponent, setSelectedOpponent] = useState<FightOpponentId>('sports');
   const [studentName, setStudentName] = useState<string>(() => loadSavedStudentName());
@@ -509,16 +494,6 @@ export default function App() {
     engineRef.current?.setPlayerGender(next);
   };
 
-  const handleChangeSpawnRoom = (next: SpawnRoomId, respawnNow = false) => {
-    setSpawnRoom(next);
-    try {
-      localStorage.setItem(STORAGE_SPAWN_ROOM, next);
-    } catch {
-      // ignore storage errors
-    }
-    engineRef.current?.setSpawnRoom(next, respawnNow);
-  };
-
   const handleOpenSettings = () => {
     if (document.pointerLockElement) {
       document.exitPointerLock();
@@ -663,7 +638,6 @@ export default function App() {
         fightOpponent: selectedOpponent,
         studentName: cleanName || 'Student',
         playerGender,
-        spawnRoom,
       },
     );
     engineRef.current = engine;
@@ -813,7 +787,6 @@ export default function App() {
 
       {/* === LEFT-ALIGNED TACTICAL MODERN MAIN MENU (over static parody poster) === */}
       {stage === 'intro' && (() => {
-        const activeRoom = SPAWN_ROOMS.find((r) => r.id === spawnRoom) ?? SPAWN_ROOMS[1];
         const genderLabel = playerGender === 'male' ? 'Boy' : 'Girl';
         const qualityShort = quality === 'low' ? 'Low' : quality === 'medium' ? 'Med' : 'Max';
         const oppShort = FIGHT_OPPONENTS[selectedOpponent].name;
@@ -937,7 +910,7 @@ export default function App() {
                     'Start Game',
                     () => setMenuPanel('character'),
                     <Play className="h-4 w-4 fill-current" />,
-                    { primary: true, subtitle: `Select Class · ${activeRoom.shortLabel} · ${genderLabel}` },
+                    { primary: true, subtitle: `Select Gender · ${genderLabel}` },
                   )}
 
                   <div className="mt-1.5 flex flex-col gap-1.5">
@@ -951,7 +924,7 @@ export default function App() {
                       'Character',
                       () => setMenuPanel('character'),
                       <User className="h-4 w-4" />,
-                      { value: `${activeRoom.shortLabel} · ${genderLabel}` },
+                      { value: genderLabel },
                     )}
                     {renderMenuBtn(
                       'Hindi Audio',
@@ -990,7 +963,7 @@ export default function App() {
                       {menuPanel === 'fight'
                         ? '1v1 Arena'
                         : menuPanel === 'character'
-                          ? 'Select Class'
+                          ? 'Select Gender'
                           : 'Records'}
                     </h2>
                   </div>
@@ -1122,79 +1095,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold tracking-[0.18em] text-slate-300 uppercase">
-                          Choose Classroom
-                        </span>
-                        <span className="truncate font-semibold text-[#f3d185]">
-                          {activeRoom.label}
-                        </span>
-                      </div>
-                      <div className="mt-2.5 flex flex-col gap-3">
-                        {[
-                          { title: 'Left Wing · Class 10', ids: ['10a', '10b', '10c'] },
-                          { title: 'East Inner · Class 12', ids: ['12d', '12c', '12a1'] },
-                          { title: 'East Outer · Class 12', ids: ['12b', '12b1', '12a'] },
-                        ].map((group) => (
-                          <div key={group.title}>
-                            <div className="mb-1.5 text-[10px] font-semibold tracking-[0.16em] text-slate-400 uppercase">
-                              {group.title}
-                            </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {group.ids.map((id) => {
-                                const room = SPAWN_ROOMS.find((r) => r.id === id);
-                                if (!room) return null;
-                                const active = spawnRoom === room.id;
-                                const teacherTag = room.wing.includes('·')
-                                  ? room.wing.split('·')[1].trim()
-                                  : 'Free';
-                                return (
-                                  <button
-                                    key={room.id}
-                                    type="button"
-                                    onClick={() => handleChangeSpawnRoom(room.id, false)}
-                                    title={`${room.label} (${room.wing})`}
-                                    className={`menu-chamfer flex cursor-pointer flex-col items-start px-2.5 py-2 text-left transition-all ${
-                                      active
-                                        ? 'bg-[#e5a93c]/22 text-[#fef0c7] ring-1 ring-inset ring-[#f3c868]'
-                                        : 'bg-white/[0.04] text-slate-200 ring-1 ring-inset ring-white/10 hover:bg-white/[0.09] hover:text-white'
-                                    }`}
-                                  >
-                                    <span className="text-xs font-bold tracking-[0.06em]">
-                                      {room.shortLabel}
-                                    </span>
-                                    <span
-                                      className={`mt-0.5 truncate max-w-full text-[9px] font-medium ${
-                                        active
-                                          ? 'text-[#f6d27a]'
-                                          : teacherTag === 'Free'
-                                            ? 'text-slate-400'
-                                            : 'text-amber-300/80'
-                                      }`}
-                                    >
-                                      {teacherTag}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
-                        Principal, Umakant Sir aur Coordinator round pe hain; subject teachers apni class mein padha rahe hain.
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleStartFromIntro('escape')}
-                      className="menu-chamfer flex w-full cursor-pointer items-center justify-center gap-2 bg-gradient-to-r from-[#d91e2a] to-[#a31420] py-3.5 text-xs font-extrabold tracking-[0.2em] text-white uppercase shadow-[0_12px_30px_rgba(217,30,42,0.35)] transition-all hover:brightness-110"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      Enter {activeRoom.shortLabel} & Start
-                    </button>
                   </div>
                 )}
 
@@ -1309,6 +1209,17 @@ export default function App() {
           </div>
         );
       })()}
+
+      {stage === 'intro' && menuPanel === 'character' && selectedMode === 'escape' && (
+        <button
+          type="button"
+          onClick={() => handleStartFromIntro('escape')}
+          className="menu-chamfer fixed right-4 bottom-20 z-30 flex w-48 cursor-pointer items-center justify-center gap-2 bg-gradient-to-r from-[#d91e2a] to-[#a31420] px-4 py-4 text-xs font-extrabold tracking-[0.2em] text-white uppercase shadow-[0_12px_30px_rgba(217,30,42,0.42)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f6d27a] md:right-10 md:bottom-16 md:w-56"
+        >
+          <Play className="h-4 w-4 fill-current" />
+          Start Game
+        </button>
+      )}
 
       {/* === REAL-TIME LOADING SCREEN (live staged WebGL/3D asset progress) === */}
       {stage === 'loading' && (
@@ -2381,45 +2292,6 @@ export default function App() {
                 </button>
               </div>
             </div>
-
-            {(stage === 'intro' ? selectedMode === 'escape' : hud?.mode === 'escape') && (() => {
-              const activeRoom = SPAWN_ROOMS.find((r) => r.id === spawnRoom) ?? SPAWN_ROOMS[1];
-              return (
-                <div className="mt-4 border-t border-white/10 pt-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-semibold tracking-[0.18em] text-[#fde047]">
-                      SPAWN CLASSROOM
-                    </div>
-                    <div className="truncate text-[11px] font-medium text-slate-300">
-                      {activeRoom.label} · {activeRoom.wing}
-                    </div>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-1.5">
-                    {SPAWN_ROOMS.map((room) => {
-                      const active = spawnRoom === room.id;
-                      return (
-                        <button
-                          key={room.id}
-                          type="button"
-                          onClick={() => handleChangeSpawnRoom(room.id, stage === 'active' && hud?.mode === 'escape')}
-                          title={`${room.label} (${room.wing})`}
-                          className={`cursor-pointer rounded border px-2 py-2 text-xs font-bold transition-colors ${
-                            active
-                              ? 'border-[#fde047] bg-[#fde047]/20 text-[#fef08a]'
-                              : 'border-white/15 bg-white/5 text-slate-300 hover:border-white/30 hover:bg-white/10 hover:text-white'
-                          }`}
-                        >
-                          {room.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-slate-400">
-                    Sirf Principal, Umakant Sir aur Coordinator round pe hain; subject teachers class mein padha rahe hain.
-                  </p>
-                </div>
-              );
-            })()}
 
             <div className="mt-5 flex items-center gap-2 border-t border-white/10 pt-4">
               <button
